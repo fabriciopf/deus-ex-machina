@@ -151,6 +151,17 @@ The original card waits in "Waiting for a third party", with its tasks and their
 
 With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review". This is meant for developing the Board with the Board; it is off by default.
 
+## Tracking
+
+**Tracking**, the first item of the header menu (☰), shows the board over time, like a burndown. Pick a period (7, 14, 30 or 90 days, or everything) and a project. The view rebuilds each day from the list changes the Board already records, so it needs no setup and covers the whole history.
+
+- **Numbers of the period**, next to the period of the same length before it: cards created and done, open now (and at the start), lead time from creation to approval (median and p85), the wait in "In review", the share approved without changes, and the agent runs.
+- **Open by situation (burndown)**: open cards at the end of each day, stacked by who has the turn (you, the agent, others, not started), with how long it takes to reach zero if the pace holds.
+- **Created × done**: cumulative lines (the gap is how much the open work grew) and the daily pace.
+- **Stuck the longest**: open cards by time in their current list, and a table by project.
+
+Each chart has a hover tooltip and a table with its numbers.
+
 ## Automations
 
 **Automations**, in the header menu (☰), holds recurring tasks. You describe one in plain words, such as "every Monday at 9am, list the open PRs that have been idle for 3 days" or "when an e-mail from Omar arrives, summarize it and turn the requests into a checklist". Claude Code (the `classificationModel`, with no tools) reads the text into a name, a trigger and an instruction. The list shows what it understood. To change an automation, rewrite its text.

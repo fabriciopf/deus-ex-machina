@@ -43,13 +43,14 @@ export const app = defineMessages(
     'archived.title': 'Arquivados',
     'archived.empty': 'Nenhum card arquivado.',
 
+    'menu.flow': 'Acompanhamento',
     'menu.automations': 'Automações',
     'menu.import': 'Importação',
     'menu.archived': 'Arquivados',
     'menu.settings': 'Configurações',
     'menu.label': 'Menu',
     'menu.labelIn': 'Menu (em {view})',
-    'menu.title': 'Importação, Arquivados e Configurações',
+    'menu.title': 'Acompanhamento, Automações, Importação, Arquivados e Configurações',
 
     'help.aria': 'Ajuda',
     'help.buttonTitle': 'Ajuda e atalhos de teclado ({key})',
@@ -78,7 +79,7 @@ export const app = defineMessages(
     'help.step.done': 'Só você move um card para "{done}".',
     'help.tip.info': 'O "i" no topo de cada coluna explica para que ela serve.',
     'help.tip.running': 'O contador de execuções do cabeçalho mostra as execuções em curso e deixa escolher quantas rodam ao mesmo tempo.',
-    'help.tip.menu': 'O menu ☰ leva a Automações, Importação, Arquivados e Configurações.',
+    'help.tip.menu': 'O menu ☰ leva a Acompanhamento (criados, concluídos e em aberto ao longo do tempo), Automações, Importação, Arquivados e Configurações.',
     'help.tip.language': 'O globo no cabeçalho troca o idioma da tela: português, inglês ou espanhol.',
 
     'agenda.next': 'Próximo compromisso: {title}, {when}. Abre no Google Calendar.',
@@ -221,13 +222,14 @@ export const app = defineMessages(
       'archived.title': 'Archived',
       'archived.empty': 'No archived cards.',
 
+      'menu.flow': 'Tracking',
       'menu.automations': 'Automations',
       'menu.import': 'Import',
       'menu.archived': 'Archived',
       'menu.settings': 'Settings',
       'menu.label': 'Menu',
       'menu.labelIn': 'Menu (in {view})',
-      'menu.title': 'Import, Archived and Settings',
+      'menu.title': 'Tracking, Automations, Import, Archived and Settings',
 
       'help.aria': 'Help',
       'help.buttonTitle': 'Help and keyboard shortcuts ({key})',
@@ -256,7 +258,7 @@ export const app = defineMessages(
       'help.step.done': 'Only you move a card to "{done}".',
       'help.tip.info': 'The "i" at the top of each column explains what it is for.',
       'help.tip.running': 'The runs counter in the header shows the runs under way and lets you choose how many run at the same time.',
-      'help.tip.menu': 'The ☰ menu leads to Automations, Import, Archived and Settings.',
+      'help.tip.menu': 'The ☰ menu leads to Tracking (created, done and open cards over time), Automations, Import, Archived and Settings.',
       'help.tip.language': 'The globe in the header changes the screen language: Portuguese, English or Spanish.',
 
       'agenda.next': 'Next event: {title}, {when}. Opens in Google Calendar.',
@@ -398,13 +400,14 @@ export const app = defineMessages(
       'archived.title': 'Archivadas',
       'archived.empty': 'Ninguna tarjeta archivada.',
 
+      'menu.flow': 'Seguimiento',
       'menu.automations': 'Automatizaciones',
       'menu.import': 'Importación',
       'menu.archived': 'Archivadas',
       'menu.settings': 'Configuración',
       'menu.label': 'Menú',
       'menu.labelIn': 'Menú (en {view})',
-      'menu.title': 'Importación, Archivadas y Configuración',
+      'menu.title': 'Seguimiento, Automatizaciones, Importación, Archivadas y Configuración',
 
       'help.aria': 'Ayuda',
       'help.buttonTitle': 'Ayuda y atajos de teclado ({key})',
@@ -433,7 +436,7 @@ export const app = defineMessages(
       'help.step.done': 'Solo tú mueves una tarjeta a "{done}".',
       'help.tip.info': 'La "i" en la parte superior de cada columna explica para qué sirve.',
       'help.tip.running': 'El contador de ejecuciones del encabezado muestra las ejecuciones activas y permite elegir cuántas corren a la vez.',
-      'help.tip.menu': 'El menú ☰ lleva a Automatizaciones, Importación, Archivadas y Configuración.',
+      'help.tip.menu': 'El menú ☰ lleva a Seguimiento (tarjetas creadas, completadas y abiertas a lo largo del tiempo), Automatizaciones, Importación, Archivadas y Configuración.',
       'help.tip.language': 'El globo del encabezado cambia el idioma de la pantalla: portugués, inglés o español.',
 
       'agenda.next': 'Próximo evento: {title}, {when}. Se abre en Google Calendar.',

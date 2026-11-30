@@ -3187,3 +3187,321 @@ html[data-busy] body::before {
 .unseen-item-title {
   overflow-wrap: anywhere;
 }
+
+/* ---------- Acompanhamento (card #408) ---------- */
+
+/* Chart series: the validated reference categorical palette (dataviz skill), stepped per theme.
+   s1/s2 are created/done in every chart; s3-s6 are the open groups of the burndown. */
+.flow-page {
+  max-width: 1280px;
+  --flow-s1: #2a78d6;
+  --flow-s2: #eb6834;
+  --flow-s3: #1baf7a;
+  --flow-s4: #eda100;
+  --flow-s5: #e87ba4;
+  --flow-s6: #6250d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .flow-page {
+    --flow-s1: #3987e5;
+    --flow-s2: #d95926;
+    --flow-s3: #199e70;
+    --flow-s4: #c98500;
+    --flow-s5: #d55181;
+    --flow-s6: #9085e9;
+  }
+}
+
+:root[data-theme='dark'] .flow-page {
+  --flow-s1: #3987e5;
+  --flow-s2: #d95926;
+  --flow-s3: #199e70;
+  --flow-s4: #c98500;
+  --flow-s5: #d55181;
+  --flow-s6: #9085e9;
+}
+
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.flow-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.flow-controls select.input {
+  width: auto;
+  min-width: 180px;
+}
+
+.flow-seg {
+  display: inline-flex;
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.flow-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.flow-seg button:hover {
+  background: var(--surface);
+}
+
+.flow-seg button.active {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+}
+
+.flow-error {
+  color: var(--danger);
+}
+
+.flow-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.flow-tile,
+.flow-card {
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.flow-tile {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flow-tile-label {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.flow-tile-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-card {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.flow-card h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+}
+
+.flow-card > p {
+  margin: 0 0 6px;
+}
+
+.flow-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 14px;
+}
+
+.flow-pair > .flow-card {
+  margin-bottom: 0;
+}
+
+.flow-pair + .flow-pair,
+.flow-pair + .flow-card {
+  margin-top: 14px;
+}
+
+.flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12.5px;
+  color: var(--text);
+  margin: 4px 0 2px;
+}
+
+.flow-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+  display: inline-block;
+}
+
+.flow-chart {
+  position: relative;
+  width: 100%;
+}
+
+.flow-chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.flow-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.flow-axis {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-end-label {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-crosshair {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.flow-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  min-width: 170px;
+  z-index: 2;
+}
+
+.flow-tooltip-day {
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.flow-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-tooltip-row .grow {
+  flex: 1;
+}
+
+.flow-tooltip-total {
+  border-top: 1px solid var(--border);
+  margin-top: 3px;
+  padding-top: 3px;
+}
+
+.flow-projection {
+  margin: 6px 0 0;
+}
+
+.flow-table {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.flow-table summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.flow-table-scroll {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.flow-table table,
+.flow-apps {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-table th,
+.flow-table td,
+.flow-apps th,
+.flow-apps td {
+  text-align: right;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.flow-table th:first-child,
+.flow-table td:first-child,
+.flow-apps th:first-child,
+.flow-apps td:first-child {
+  text-align: left;
+}
+
+.flow-apps th,
+.flow-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+
+.flow-apps {
+  font-size: 13px;
+}
+
+/* Five columns do not fit a phone: the table scrolls inside its card, not the page. */
+.flow-apps-scroll {
+  overflow-x: auto;
+}
+
+.flow-apps td:first-child {
+  white-space: normal;
+}
+
+.flow-aging .list-row {
+  box-shadow: none;
+  background: var(--surface-2);
+}
+
+.flow-more {
+  margin-top: 8px;
+}

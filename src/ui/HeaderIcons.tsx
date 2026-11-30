@@ -93,6 +93,14 @@ export const CalendarIcon = () => (
   </Svg>
 );
 
+/** "Acompanhamento" (card #408): a line going down over axes, like a burndown. */
+export const FlowIcon = () => (
+  <Svg>
+    <path d="M3 3v18h18" />
+    <path d="M7 8l4 4 3-2 5 6" />
+  </Svg>
+);
+
 export const ImportIcon = () => (
   <Svg>
     <path d="M12 3v12" />

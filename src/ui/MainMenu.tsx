@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { ArchiveIcon, AutomationIcon, ImportIcon, MenuIcon, SettingsIcon } from './HeaderIcons';
+import { ArchiveIcon, AutomationIcon, FlowIcon, ImportIcon, MenuIcon, SettingsIcon } from './HeaderIcons';
 import { t } from './i18n';
 import { MENU_VIEWS, menuLabel, isMenuView, menuButtonLabel, nextMenuIndex, type MenuView, type View } from './main-menu';
 
 const ICONS: Record<MenuView, ReactNode> = {
+  flow: <FlowIcon />,
   automations: <AutomationIcon />,
   import: <ImportIcon />,
   archived: <ArchiveIcon />,

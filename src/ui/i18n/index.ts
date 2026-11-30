@@ -12,11 +12,12 @@ import { automations } from './automations';
 import { board } from './board';
 import { card } from './card';
 import { domain } from './domain';
+import { flow } from './flow';
 import { settings } from './settings';
 
 export { LANGS, type Lang } from './define';
 
-const NAMESPACES = { app, automations, board, card, domain, settings };
+const NAMESPACES = { app, automations, board, card, domain, flow, settings };
 type Namespaces = typeof NAMESPACES;
 type NsKey<N extends keyof Namespaces> = keyof Namespaces[N]['pt-BR'] & string;
 export type MessageKey = { [N in keyof Namespaces & string]: `${N}.${NsKey<N>}` }[keyof Namespaces & string];

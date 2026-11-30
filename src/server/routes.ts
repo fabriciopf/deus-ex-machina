@@ -11,6 +11,7 @@ import { handleHook, type HookInput } from '../hooks/handler.js';
 import type { Importer } from '../importer/importer.js';
 import { hooksStatus, installHooks, setCleanupPeriodDays, uninstallHooks } from '../hooks/install.js';
 import { discoverApps } from '../service/apps.js';
+import { flowHistory } from '../service/flow.js';
 import { interpretRequest } from '../service/automation-nl.js';
 import { automationsOf } from '../service/automations.js';
 import { registerImages } from './images.js';
@@ -62,6 +63,9 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       selfUpdate: ctx.selfUpdate?.state() ?? null,
     };
   });
+
+  // History of the lists for the "Acompanhamento" view (card #408); the view computes the series.
+  app.get('/api/flow', async () => flowHistory(ctx.db));
 
   // ---------- publication of the Board itself (D42) ----------
 

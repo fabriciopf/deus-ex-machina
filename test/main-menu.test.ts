@@ -5,9 +5,9 @@ import { MENU_VIEWS, TAB_VIEWS, isMenuView, menuButtonLabel, menuLabel, nextMenu
 describe('header menu (card #161, D71)', () => {
   it('keeps the daily views as tabs and moves the other three behind the menu', () => {
     expect([...TAB_VIEWS]).toEqual(['board', 'today']);
-    // Automações (card #160, D72) joined the menu: set up once, then it runs by itself.
-    expect([...MENU_VIEWS]).toEqual(['automations', 'import', 'archived', 'settings']);
-    expect(MENU_VIEWS.map(menuLabel)).toEqual(['Automações', 'Importação', 'Arquivados', 'Configurações']);
+    // Automações (card #160, D72) joined the menu: set up once, then it runs by itself. Acompanhamento (card #408) too.
+    expect([...MENU_VIEWS]).toEqual(['flow', 'automations', 'import', 'archived', 'settings']);
+    expect(MENU_VIEWS.map(menuLabel)).toEqual(['Acompanhamento', 'Automações', 'Importação', 'Arquivados', 'Configurações']);
   });
 
   it('every view is in exactly one place', () => {

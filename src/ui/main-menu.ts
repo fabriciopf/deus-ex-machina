@@ -2,13 +2,13 @@
 
 import { t } from './i18n';
 
-export type View = 'board' | 'today' | 'automations' | 'import' | 'archived' | 'settings';
+export type View = 'board' | 'today' | 'flow' | 'automations' | 'import' | 'archived' | 'settings';
 
 /** Views that stay visible as tabs: the ones used every day. */
 export const TAB_VIEWS = ['board', 'today'] as const satisfies readonly View[];
 
-/** Views behind the menu button, in menu order. */
-export const MENU_VIEWS = ['automations', 'import', 'archived', 'settings'] as const satisfies readonly View[];
+/** Views behind the menu button, in menu order. "Acompanhamento" (card #408) opens it: read, not set up. */
+export const MENU_VIEWS = ['flow', 'automations', 'import', 'archived', 'settings'] as const satisfies readonly View[];
 
 export type MenuView = (typeof MENU_VIEWS)[number];
 

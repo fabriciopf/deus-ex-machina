@@ -10,6 +10,7 @@ import { chimeFor, electRingerTab, playChime, ring, unlockOnFirstGesture } from 
 import { COLUMN_TOAST_LINGER_MS, COLUMN_TOAST_MS, cardHref, cardIdFromHash, columnToastFor } from './column-toast';
 import { MonitorIcon, MoonIcon, PauseIcon, PlayIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './HeaderIcons';
 import { AutomationsView } from './AutomationsView';
+import { FlowView } from './FlowView';
 import { ImportView } from './ImportView';
 import { MainMenu } from './MainMenu';
 import type { View } from './main-menu';
@@ -624,6 +625,8 @@ export function App() {
           </div>
         </div>
       )}
+
+      {view === 'flow' && data && <FlowView apps={data.apps} reload={data} onOpen={setOpenId} />}
 
       {view === 'automations' && data && <AutomationsView tick={automationsTick} onOpen={setOpenId} notify={notify} />}
 

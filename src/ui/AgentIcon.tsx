@@ -24,10 +24,41 @@ export function CodexIcon({ size }: { size: number }) {
   );
 }
 
+/**
+ * OpenRouter's and Ollama's marks (D143): neutral glyphs in the text colour, not the brands' logos,
+ * as with Codex. OpenRouter: two crossing routes. Ollama: a computer, the model runs on this machine.
+ */
+export function GatewayIcon({ agent, size }: { agent: 'openrouter' | 'ollama'; size: number }) {
+  if (agent === 'openrouter') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 4.5h4.5l3 7H14" />
+        <path d="M2 11.5h4.5l3-7H14" />
+        <path d="M12 2.5 14 4.5 12 6.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="3" width="11" height="7.5" rx="1.2" />
+      <path d="M5.5 13.5h5M8 10.5v3" />
+    </svg>
+  );
+}
+
+const isGateway = (agent: string): agent is 'openrouter' | 'ollama' => agent === 'openrouter' || agent === 'ollama';
+
 /** The agent's mark on the card cover, in the slot the owner avatar used to take (D86). */
 export function AgentAvatar({ agent, running }: { agent: string; running: boolean }) {
   const name = agentLabel(agent);
   const text = t(running ? 'board.tile.agentRunning' : 'board.tile.agent', { name });
+  if (isGateway(agent)) {
+    return (
+      <span className={'avatar agent agent-codex agent-' + agent} role="img" aria-label={text} title={text}>
+        <GatewayIcon agent={agent} size={14} />
+      </span>
+    );
+  }
   if (agent === 'codex') {
     return (
       <span className="avatar agent agent-codex" role="img" aria-label={text} title={text}>
@@ -49,6 +80,13 @@ export function AgentAvatar({ agent, running }: { agent: string; running: boolea
  */
 export function AgentMark({ agent }: { agent: string }) {
   const name = agentLabel(agent);
+  if (isGateway(agent)) {
+    return (
+      <span className={'agent-mark codex ' + agent} role="img" aria-label={name} title={name}>
+        <GatewayIcon agent={agent} size={12} />
+      </span>
+    );
+  }
   if (agent === 'codex') {
     return (
       <span className="agent-mark codex" role="img" aria-label={name} title={name}>

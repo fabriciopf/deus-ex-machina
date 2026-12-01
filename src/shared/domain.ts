@@ -232,13 +232,30 @@ export function isEffortLevel(v: unknown): v is EffortLevel {
  * Antigravity CLI replaced Gemini CLI, the second agent of D92: a card still saying 'gemini' reads as
  * Antigravity (migration 16).
  */
-export type AgentId = 'claude' | 'antigravity' | 'codex';
-export const AGENTS: AgentId[] = ['claude', 'antigravity', 'codex'];
+export type AgentId = 'claude' | 'antigravity' | 'codex' | 'openrouter' | 'ollama';
+export const AGENTS: AgentId[] = ['claude', 'antigravity', 'codex', 'openrouter', 'ollama'];
 export const AGENT_LABELS: Record<AgentId, string> = {
   claude: 'Claude Code',
   antigravity: 'Antigravity CLI',
   codex: 'Codex CLI',
+  openrouter: 'OpenRouter',
+  ollama: 'Ollama',
 };
+
+/**
+ * Agents that are Claude Code itself pointed at another Anthropic-compatible endpoint (D143):
+ * OpenRouter (login by OAuth) and a local Ollama. Same flags, hooks, skills and MCP servers as a
+ * Claude Code run; only the endpoint, the credential and the model change.
+ */
+export const GATEWAY_AGENTS = ['openrouter', 'ollama'] as const;
+export type GatewayAgentId = (typeof GATEWAY_AGENTS)[number];
+export function isGatewayAgent(v: unknown): v is GatewayAgentId {
+  return v === 'openrouter' || v === 'ollama';
+}
+
+/** Agents whose limit is a fixed number with no automatic mode (D125, D143): they report no quota. */
+export const FIXED_LANE_AGENTS = ['codex', 'openrouter', 'ollama'] as const;
+export type FixedLaneAgentId = (typeof FIXED_LANE_AGENTS)[number];
 
 export function isAgentId(v: unknown): v is AgentId {
   return typeof v === 'string' && (AGENTS as string[]).includes(v);
@@ -255,7 +272,7 @@ export function agentLabel(id: string | null | undefined): string {
  * Claude Code; the old 'gemini' runs were Google's, like Antigravity.
  */
 export function runLane(agent: string | null | undefined): AgentId {
-  if (agent === 'codex') return 'codex';
+  if (agent === 'codex' || agent === 'openrouter' || agent === 'ollama') return agent;
   return agent === 'antigravity' || agent === 'gemini' ? 'antigravity' : 'claude';
 }
 
@@ -302,8 +319,21 @@ export const CODEX_MODEL_OPTIONS: { id: string; label: string }[] = [
   { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
 ];
 
-/** Model options of an agent. */
+/**
+ * OpenRouter models offered before the account's own list loads (D143): the moving aliases of its
+ * Claude Code guide (`~vendor/family-latest`, `[1m]` keeps the 1M context). The settings and the card
+ * also list what `GET /api/v1/models/user` returns for the connected key.
+ */
+export const OPENROUTER_MODEL_OPTIONS: { id: string; label: string }[] = [
+  { id: '~anthropic/claude-opus-latest[1m]', label: 'Claude Opus (mais recente, 1M)' },
+  { id: '~anthropic/claude-sonnet-latest[1m]', label: 'Claude Sonnet (mais recente, 1M)' },
+  { id: '~anthropic/claude-haiku-latest', label: 'Claude Haiku (mais recente)' },
+];
+
+/** Model options of an agent. Ollama has none fixed: its list is what the local server has pulled. */
 export function modelOptionsFor(agent: AgentId): { id: string; label: string }[] {
+  if (agent === 'ollama') return [];
+  if (agent === 'openrouter') return OPENROUTER_MODEL_OPTIONS;
   if (agent === 'codex') return CODEX_MODEL_OPTIONS;
   return agent === 'antigravity' ? ANTIGRAVITY_MODEL_OPTIONS : MODEL_OPTIONS;
 }
@@ -350,6 +380,15 @@ export function applyAntigravityEffort(model: string | null, effort: string | nu
 export function modelFitsAgent(model: string, agent: AgentId): boolean {
   const claudeLike = /^(claude|opus|sonnet|haiku|fable)\b/i.test(model);
   const geminiLike = /^gemini/i.test(model);
+  // OpenRouter ids are vendor/model (`anthropic/claude-opus-5.5`, `~anthropic/claude-opus-latest`, `@preset/x`).
+  const routed = /^[~@]?[\w.-]+\/[^/]+$/.test(model);
+  if (agent === 'openrouter') return routed;
+  // Ollama serves what was pulled (`qwen3.5`, `gpt-oss:20b`, `user/model:tag`): not the ids of the other agents.
+  if (agent === 'ollama') {
+    const fixed = [...ANTIGRAVITY_MODEL_OPTIONS, ...CODEX_MODEL_OPTIONS, ...OPENROUTER_MODEL_OPTIONS].some((o) => o.id === model);
+    return !claudeLike && !geminiLike && !fixed && !/^[~@]/.test(model);
+  }
+  if (routed) return false;
   // agy also serves Claude models under its own ids (claude-sonnet-4-6…): those fit Antigravity.
   if (agent === 'antigravity') return !claudeLike || ANTIGRAVITY_MODEL_OPTIONS.some((o) => o.id === model);
   // Codex CLI serves OpenAI's models (gpt-*, o3, o4-mini…): neither Claude nor Gemini ids.
@@ -361,7 +400,8 @@ export function modelFitsAgent(model: string, agent: AgentId): boolean {
 
 /** Model ids and aliases are one token (`claude-opus-5-5`, `opus`, `claude-sonnet-5-5[1m]`). */
 export function isValidModelId(v: unknown): v is string {
-  return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:\-[\]/@]{0,99}$/.test(v);
+  // A leading ~ or @ is OpenRouter's (`~anthropic/claude-opus-latest`, `@preset/claude-code`; D143).
+  return typeof v === 'string' && /^[~@]?[A-Za-z0-9][A-Za-z0-9._:\-[\]/@]{0,99}$/.test(v);
 }
 
 export type LinkKind = 'pr' | 'jira' | 'file' | 'url';
@@ -622,13 +662,43 @@ export interface AntigravityLane {
   quota: AgentQuotaNote | null;
 }
 
-/** The Codex CLI side of the header counter (D125): its runs and its own fixed limit. */
+/** A side of the header counter with a fixed limit (Codex CLI, D125; OpenRouter and Ollama, D143): its runs and its own limit. */
 export interface CodexLane {
   running: number;
   /** null = no ceiling. */
   limit: number | null;
-  /** Whether the header shows it: Codex is the default, has a card in the queue or a run going. */
+  /** Whether the header shows it: the agent is the default, has a card in the queue or a run going. */
   shown: boolean;
+  /** OpenRouter and Ollama (D144): what the Board's runs on them consumed today, and the OpenRouter key's limit. */
+  usage?: GatewayUsage;
+}
+
+/** Consumption of an OpenRouter or Ollama side (D144), shown in the usage ticker while the Board uses it. */
+export interface GatewayUsage {
+  /** Tokens (input, cache and output) of the Board's runs on this agent since midnight. */
+  tokensToday: number;
+  runsToday: number;
+  /** Share of the OpenRouter key's own limit already used, 0..1; null = the key has no limit or no reading. */
+  keyUtilization: number | null;
+  /** When that limit renews: 'daily', 'weekly', 'monthly'; null = never or unknown. */
+  keyReset: string | null;
+}
+
+/** An agent at its limit (D144): why, and until when (unix seconds; null = unknown). */
+export interface AgentLimit {
+  agent: AgentId;
+  reason: string;
+  until: number | null;
+}
+
+/** The default agent at its limit and the alternative the Board runs the cards on (D144). */
+export interface AgentFallbackState {
+  from: AgentId;
+  /** null = no alternative free and set up: the cards wait. */
+  to: AgentId | null;
+  limit: AgentLimit;
+  /** Every agent at its limit now. */
+  limited: AgentLimit[];
 }
 
 /** A run of the agent ended on a quota or rate-limit error. */
@@ -645,6 +715,12 @@ export interface RunnerState {
   claudeRunning?: number;
   antigravity?: AntigravityLane;
   codex?: CodexLane;
+  openrouter?: CodexLane;
+  ollama?: CodexLane;
+  /** Alternative agent in use because the default one is at its limit (D144); absent when off or not needed. */
+  fallback?: AgentFallbackState | null;
+  /** Every agent at its limit now (D144), fallback on or off. */
+  limited?: AgentLimit[];
   /** Agent of the cards that choose none: the usage ticker shows its usage when no run is going (card #198 review). */
   defaultAgent?: AgentId;
   /** A publication of the Board holds new runs until the running ones end (D42). */

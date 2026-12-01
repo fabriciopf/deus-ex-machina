@@ -4,8 +4,11 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import type { AppContext, RunnerControl } from '../context.js';
 import { nowIso } from '../db/index.js';
-import { AUTO_CONCURRENCY, STATUS_LABELS, UNLIMITED_CONCURRENCY, runLane, type AgentId, type AgentQuotaNote, type Card, type ConcurrencyInfo, type ExecutionStatus, type Status, type UsageSnapshot } from '../shared/domain.js';
-import { agentName, buildLaunch, defaultAntigravityModel, isQuotaError, resolveAgent, type Launch } from './agents.js';
+import { AUTO_CONCURRENCY, STATUS_LABELS, UNLIMITED_CONCURRENCY, runLane, type AgentFallbackState, type AgentLimit, type AgentId, type AgentQuotaNote, type Card, type ConcurrencyInfo, type ExecutionStatus, type Status, type UsageSnapshot } from '../shared/domain.js';
+import { agentName, agentReady, buildLaunch, defaultAntigravityModel, isQuotaError, LaunchError, resolveAgent, type Launch } from './agents.js';
+import { fallbackList, fallbackState, isLimitError, limitedAgents, limitResetFrom, pickAgent, swapComment, type AgentLimitNote, type AgentLimitNotes, type PickInput } from './fallback.js';
+import { OpenRouterUsageTracker, type OpenRouterKeyUsage } from '../providers/openrouter.js';
+import { ollamaStatus } from '../providers/ollama.js';
 import { AGY_RATE_LOOKBACK_MINUTES, AgyQuotaTracker, decideAgyAuto, limitingWindow, quotaFor } from './agy-quota.js';
 import { BurnMeter, decideAuto, typicalRunMinutes, type RunTiming } from './auto-concurrency.js';
 import { antigravityInUse } from '../service/runner-state.js';
@@ -23,6 +26,8 @@ interface ActiveRun {
   cardId: number;
   /** Which concurrency limit the run counts against (D99). */
   lane: AgentId;
+  /** The agent chosen at launch, the alternative one included (D144); absent on a reattached run. */
+  agent?: AgentId;
   pid: number | null;
   cancelled: boolean;
   /** Why it was stopped, when not by the user (a publication). */
@@ -118,6 +123,11 @@ export class Runner implements RunnerControl {
   private agyMeter = new BurnMeter(AGY_RATE_LOOKBACK_MINUTES);
   private agyQuota: AgyQuotaTracker;
   private lastConcurrency = '';
+  /** The OpenRouter key's own limit, read while OpenRouter is in use (D144). */
+  private orUsage = new OpenRouterUsageTracker();
+  /** Whether the Ollama server answered the last check (D144); null = not checked yet, taken as up. */
+  private ollamaUp: boolean | null = null;
+  private ollamaCheckedAt = 0;
 
   constructor(private ctx: AppContext) {
     this.agyQuota = new AgyQuotaTracker(ctx.service, ctx.bus, () => this.ctx.config, path.join(paths.runs(), 'agy-quota'), (reading) => {
@@ -232,13 +242,85 @@ export class Runner implements RunnerControl {
 
   /** Codex CLI runs that may be going at the same time (D125): a fixed number or no ceiling; null = no ceiling. */
   codexLimit(): number | null {
-    const setting = this.ctx.config.codexConcurrency;
-    return setting === UNLIMITED_CONCURRENCY ? null : Math.max(0, Math.floor(Number(setting)) || 0);
+    return fixedLimit(this.ctx.config.codexConcurrency);
+  }
+
+  /** OpenRouter and Ollama runs that may be going at the same time (D143), each against its own fixed limit. */
+  gatewayLimit(lane: 'openrouter' | 'ollama'): number | null {
+    return fixedLimit(lane === 'openrouter' ? this.ctx.config.openrouterConcurrency : this.ctx.config.ollamaConcurrency);
   }
 
   /** Antigravity CLI runs that may be going at the same time; null = no ceiling. */
   antigravityLimit(now = Date.now()): number | null {
     return this.antigravityConcurrency(now).limit;
+  }
+
+  // ---------- alternative agent (D144) ----------
+
+  private pickInput(now = Date.now()): PickInput {
+    const config = this.ctx.config;
+    const notes: AgentLimitNotes = { ...this.ctx.service.getSetting<AgentLimitNotes>('agentLimitNotes', {}) };
+    // The quota note of D99 counts as an Antigravity note too.
+    const agyNote = this.ctx.service.getSetting<AgentQuotaNote | null>('antigravityQuota', null);
+    if (agyNote && !notes.antigravity) notes.antigravity = { at: agyNote.at, message: agyNote.message, until: null };
+    return {
+      now,
+      usage: this.ctx.usage?.get() ?? null,
+      agyWindow: limitingWindow(this.agyQuota.get(), defaultAntigravityModel(config), now),
+      notes,
+      enabled: config.agentFallback,
+      order: fallbackList(config.fallbackAgents),
+      // An Ollama that did not answer the last check is not an alternative: its runs would only fail.
+      ready: (agent) => agentReady(agent, config) && !(agent === 'ollama' && this.ollamaUp === false),
+    };
+  }
+
+  /** The agent a card's next run uses: its own, or the alternative when that one is at its limit (D144). */
+  effectiveAgent(card: Pick<Card, 'agent'>, now = Date.now()): { agent: AgentId; base: AgentId; limit: AgentLimit | null } {
+    const base = resolveAgent(card, this.ctx.config);
+    const { agent, limit } = pickAgent(base, this.pickInput(now));
+    return { agent, base, limit };
+  }
+
+  /** The default agent at its limit and the agent used in its place, for the header and the footer warning (D144). */
+  fallbackState(now = Date.now()): AgentFallbackState | null {
+    return fallbackState(resolveAgent({ agent: null }, this.ctx.config), this.pickInput(now));
+  }
+
+  /** Every agent at its limit now (D144). */
+  limitedAgents(now = Date.now()): AgentLimit[] {
+    return limitedAgents(this.pickInput(now));
+  }
+
+  /** The OpenRouter key's limit, last reading (D144). */
+  openRouterUsage(): OpenRouterKeyUsage | null {
+    return this.orUsage.get();
+  }
+
+  /** Checks the Ollama server at most once a minute while it may take a card as the alternative (D144). */
+  private maybeCheckOllama(now = Date.now()): void {
+    const config = this.ctx.config;
+    if (!config.agentFallback || !config.ollamaModel || !fallbackList(config.fallbackAgents).includes('ollama')) return;
+    if (now - this.ollamaCheckedAt < 60_000) return;
+    this.ollamaCheckedAt = now;
+    void ollamaStatus(config.ollamaUrl)
+      .then((s) => {
+        if (this.ollamaUp === s.reachable) return;
+        this.ollamaUp = s.reachable;
+        this.ctx.bus.publish({ type: 'runner.changed' });
+      })
+      .catch(() => undefined);
+  }
+
+  /** Records (or clears) that an agent's run stopped on its limit (D144). */
+  private setLimitNote(agent: AgentId, note: AgentLimitNote | null): void {
+    const { service, bus } = this.ctx;
+    const notes = { ...service.getSetting<AgentLimitNotes>('agentLimitNotes', {}) };
+    if (!note && !notes[agent]) return;
+    if (note) notes[agent] = note;
+    else delete notes[agent];
+    service.setSetting('agentLimitNotes', notes);
+    bus.publish({ type: 'runner.changed' });
   }
 
   /** Last reading of the Google quota (D100). */
@@ -280,7 +362,7 @@ export class Runner implements RunnerControl {
   private runTiming(now: number, lane: AgentId = 'claude'): RunTiming {
     const minutes = (from: string, to: number) => (to - Date.parse(from)) / 60000;
     // A run without an agent is from before D92, so Claude Code; "gemini" is the agent D93 replaced.
-    const filter = lane === 'claude' ? "(agent IS NULL OR agent = 'claude')" : lane === 'codex' ? "agent = 'codex'" : "agent IN ('antigravity', 'gemini')";
+    const filter = lane === 'claude' ? "(agent IS NULL OR agent = 'claude')" : lane === 'antigravity' ? "agent IN ('antigravity', 'gemini')" : `agent = '${lane}'`;
     const running = this.ctx.db.prepare(`SELECT started_at FROM executions WHERE status = 'running' AND ${filter}`).all() as { started_at: string }[];
     const finished = this.ctx.db
       .prepare(`SELECT started_at, ended_at FROM executions WHERE ended_at IS NOT NULL AND ${filter} ORDER BY id DESC LIMIT 40`)
@@ -299,10 +381,22 @@ export class Runner implements RunnerControl {
     if (this.closed) return 0;
     const { limit, reason } = this.concurrency();
     const agy = this.antigravityConcurrency();
-    const limits: Record<AgentId, number | null> = { claude: limit, antigravity: agy.limit, codex: this.codexLimit() };
+    const limits: Record<AgentId, number | null> = {
+      claude: limit,
+      antigravity: agy.limit,
+      codex: this.codexLimit(),
+      openrouter: this.gatewayLimit('openrouter'),
+      ollama: this.gatewayLimit('ollama'),
+    };
     this.maybeReadAgyQuota();
+    this.maybeCheckOllama();
+    const fallback = this.fallbackState();
+    // The OpenRouter key's limit is read only while OpenRouter is in use (D144).
+    if (this.activeOf('openrouter') > 0 || fallback?.to === 'openrouter' || this.ctx.config.defaultAgent === 'openrouter') {
+      this.orUsage.maybeRefresh(() => this.ctx.bus.publish({ type: 'runner.changed' }));
+    }
     // The automatic limit moves with time and usage: let the header know when it changes.
-    const key = `${limit}|${reason}|${agy.limit}|${agy.reason}|${limits.codex}`;
+    const key = `${limit}|${reason}|${agy.limit}|${agy.reason}|${limits.codex}|${limits.openrouter}|${limits.ollama}|${fallback?.from}>${fallback?.to}`;
     if (key !== this.lastConcurrency) {
       this.lastConcurrency = key;
       this.ctx.bus.publish({ type: 'runner.changed' });
@@ -312,7 +406,7 @@ export class Runner implements RunnerControl {
     const free = (lane: AgentId) => limits[lane] === null || this.activeOf(lane) < limits[lane]!;
     let started = 0;
     for (;;) {
-      const card = this.ctx.service.nextReadyCard((c) => free(runLane(resolveAgent(c, this.ctx.config))));
+      const card = this.ctx.service.nextReadyCard((c) => free(runLane(this.effectiveAgent(c).agent)));
       if (!card || this.active.has(card.id)) break;
       this.launch(card);
       started++;
@@ -328,7 +422,9 @@ export class Runner implements RunnerControl {
 
     // Synchronous bookkeeping first, so the next tick cannot pick the same card. The agent is written
     // now, not when the work dir is ready, so the counter by agent (D99) is right from the start.
-    const agent = resolveAgent(card, this.ctx.config);
+    // The card's agent, or the alternative when that one is at its limit (D144).
+    const swap = this.effectiveAgent(card);
+    const agent = swap.agent;
     const r = db
       .prepare(
         `INSERT INTO executions (card_id, started_at, status, prompt_kind, claude_session_id, agent, tokens_input, tokens_cache_write, tokens_cache_read, usage_start_json)
@@ -336,9 +432,10 @@ export class Runner implements RunnerControl {
       )
       .run(card.id, nowIso(), kind, resume ? card.claudeSessionId : null, agent, usageJson(this.ctx.usage?.get(), agent));
     const executionId = Number(r.lastInsertRowid);
-    const run: ActiveRun = { executionId, cardId: card.id, lane: runLane(agent), pid: null, cancelled: false, timedOut: false, detached: false, timer: null };
+    const run: ActiveRun = { executionId, cardId: card.id, lane: runLane(agent), agent, pid: null, cancelled: false, timedOut: false, detached: false, timer: null };
     this.active.set(card.id, run);
     this.updateMeter();
+    if (swap.limit && agent !== swap.base) service.addComment(card.id, { author: 'system', kind: 'comment', executionId, bodyMd: swapComment(swap.base, agent, swap.limit) });
     service.setNextPrompt(card.id, null, null);
     // The card may be renamed during the run; keep what the user wrote first.
     service.snapshotOriginal(card.id);
@@ -395,7 +492,8 @@ export class Runner implements RunnerControl {
         updateProgress.run(state.turns, state.tokensIn, state.tokensOut, p.input, p.cacheWrite, p.cacheRead, state.sessionId, run.executionId);
       }
       if (human) bus.publish({ type: 'execution.progress', cardId: run.cardId, executionId: run.executionId, data: { line: human } });
-      if (ev.type === 'rate_limit_event' && this.ctx.usage?.update(ev.rate_limit_info)) this.meter.sample(this.ctx.usage.get());
+      // Only Claude Code's own runs read the plan: an OpenRouter or Ollama run is Claude Code on another endpoint (D143).
+      if (ev.type === 'rate_limit_event' && run.lane === 'claude' && this.ctx.usage?.update(ev.rate_limit_info)) this.meter.sample(this.ctx.usage.get());
     };
     const drainLines = (all: boolean) => {
       for (const line of tail.read(all)) handle(line);
@@ -437,7 +535,7 @@ export class Runner implements RunnerControl {
       if (note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: note });
     }
     // The card's agent (D92, D93, D125): Claude Code unless the card or the settings choose Antigravity CLI or Codex CLI.
-    const agent = resolveAgent(card, config);
+    const agent = run.agent ?? resolveAgent(card, config);
     // A session only exists under the folder it started in, and only in the agent that started it.
     // When the starting folder changed (the workspace was configured after the card first ran), or the
     // card moved to another agent, resuming would fail: start a new session instead, carrying the card
@@ -507,22 +605,29 @@ export class Runner implements RunnerControl {
     if (runHooks.note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: runHooks.note });
     const boardUrl = `http://127.0.0.1:${config.port}`;
     const sessionId = resumeId ?? randomUUID();
-    const launch = buildLaunch(agent, {
-      config,
-      card,
-      executionId: run.executionId,
-      runDir,
-      boardUrl,
-      cwd: workdir.cwd,
-      systemPrompt,
-      userPrompt,
-      resumeId,
-      sessionId,
-      // Same name on the card and on the Claude Code session (shown in VS Code and in `claude --resume`).
-      sessionName: service.getCard(card.id).sessionName,
-      addDirs: workdir.addDirs,
-      app: card.appId ? (service.listApps(true).find((a) => a.id === card.appId) ?? null) : null,
-    });
+    let launch: Launch;
+    try {
+      launch = buildLaunch(agent, {
+        config,
+        card,
+        executionId: run.executionId,
+        runDir,
+        boardUrl,
+        cwd: workdir.cwd,
+        systemPrompt,
+        userPrompt,
+        resumeId,
+        sessionId,
+        // Same name on the card and on the Claude Code session (shown in VS Code and in `claude --resume`).
+        sessionName: service.getCard(card.id).sessionName,
+        addDirs: workdir.addDirs,
+        app: card.appId ? (service.listApps(true).find((a) => a.id === card.appId) ?? null) : null,
+      });
+    } catch (err) {
+      // OpenRouter without a key, or a gateway with no model (D143): the card says what to set.
+      if (err instanceof LaunchError) return this.finish(run, emptyState(), { forcedStatus: 'error', errorMd: err.message });
+      throw err;
+    }
     db.prepare('UPDATE executions SET model = ?, effort = ? WHERE id = ?').run(launch.model, launch.effort, run.executionId);
 
     const transcriptPath = path.join(paths.transcripts(), `${run.executionId}.jsonl`);
@@ -596,7 +701,18 @@ export class Runner implements RunnerControl {
       | undefined;
     const outcome = row?.outcome ?? null;
     // Messages name the agent that ran: "o Claude" for Claude Code (every run before D92), else that agent.
-    const who = row?.agent === 'antigravity' ? 'o Antigravity' : row?.agent === 'gemini' ? 'o Gemini' : row?.agent === 'codex' ? 'o Codex' : 'o Claude';
+    const who =
+      row?.agent === 'antigravity'
+        ? 'o Antigravity'
+        : row?.agent === 'gemini'
+          ? 'o Gemini'
+          : row?.agent === 'codex'
+            ? 'o Codex'
+            : row?.agent === 'openrouter'
+              ? 'o Claude Code (OpenRouter)'
+              : row?.agent === 'ollama'
+                ? 'o Claude Code (Ollama)'
+                : 'o Claude';
     const Who = who.charAt(0).toUpperCase() + who.slice(1);
     let status: ExecutionStatus;
     let target: Status;
@@ -647,6 +763,17 @@ export class Runner implements RunnerControl {
         errorMd += '\n\nParece o limite de cota do Google: o cabeçalho mostra o aviso ao lado das execuções do Antigravity CLI.';
       }
     }
+    // A run of any other agent stopped on its limit (D144): the alternative agent takes the next runs.
+    const lane = runLane(row?.agent);
+    if (status === 'error' && lane !== 'antigravity' && lane !== 'ollama' && isLimitError(state.result?.text || opts.stderr || '')) {
+      const text = (state.result?.text || opts.stderr || '').trim();
+      const usage = this.ctx.usage?.get();
+      const fiveHourReset = usage?.fiveHour && usage.fiveHour.resetsAt * 1000 > Date.now() ? usage.fiveHour.resetsAt : null;
+      const until = limitResetFrom(text) ?? (lane === 'claude' ? fiveHourReset : null);
+      this.setLimitNote(lane, { at: nowIso(), message: text.split('\n').slice(-3).join(' ').slice(0, 300), until });
+      if (config.agentFallback) errorMd = limitHint(errorMd, agentName(lane));
+    }
+    if (status === 'success') this.setLimitNote(lane, null);
     // A finished Antigravity run shows the quota is back.
     if (status === 'success' && runLane(row?.agent) === 'antigravity') this.setAntigravityQuota(null);
     // In automatic mode, what the run consumed is read now (the tracker keeps its minimum interval).
@@ -807,4 +934,14 @@ export class Runner implements RunnerControl {
       }
     }
   }
+}
+
+/** The line a limit error gets when the alternative agent is on (D144). */
+function limitHint(errorMd: string | null, agent: string): string {
+  return `${errorMd ?? ''}\n\nParece o limite de uso do ${agent}: com o agente alternativo ligado, as próximas execuções vão para ele até o limite renovar.`.trim();
+}
+
+/** A fixed limit from the settings: a whole number, or null for no ceiling ('unlimited'). */
+function fixedLimit(setting: number | string): number | null {
+  return setting === UNLIMITED_CONCURRENCY ? null : Math.max(0, Math.floor(Number(setting)) || 0);
 }

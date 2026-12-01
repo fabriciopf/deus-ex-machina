@@ -6,7 +6,9 @@ import { AppsPanel } from './AppsPanel';
 import { HooksPanel } from './HooksPanel';
 import { t } from './i18n';
 import { SelfUpdatePanel } from './SelfUpdatePanel';
-import { FIELDS, SETTINGS_TABS, dirtyKeys, followLiveValue, toPatchValue, type Config, type Field, type SettingsTab } from './settings-fields';
+import { AGENT_TABS, ALL_SETTINGS_TABS, FIELDS, SETTINGS_TABS, dirtyKeys, followLiveValue, toPatchValue, topTabOf, type Config, type Field, type SettingsTab, type TopSettingsTab } from './settings-fields';
+import { OllamaPanel, OpenRouterPanel } from './ProviderPanels';
+import { agentLabel, type AgentLimit } from '../shared/domain';
 import { CLI_NAME, MCP_NAME } from '../shared/brand';
 
 interface DoctorCheck {
@@ -27,7 +29,7 @@ const TAB_STORE_KEY = 'cb:settings-tab';
 function readTab(): SettingsTab {
   try {
     const stored = localStorage.getItem(TAB_STORE_KEY);
-    if (SETTINGS_TABS.some((s) => s.id === stored)) return stored as SettingsTab;
+    if ((ALL_SETTINGS_TABS as (string | null)[]).includes(stored)) return stored as SettingsTab;
   } catch {
     /* storage unavailable */
   }
@@ -152,6 +154,7 @@ export function SettingsView({
   notify,
   liveConcurrency,
   liveAntigravityConcurrency,
+  limited = [],
 }: {
   apps: App[];
   labels: Label[];
@@ -161,6 +164,8 @@ export function SettingsView({
   liveConcurrency?: string;
   /** antigravityConcurrency as the runner has it now, for the same reason (D99). */
   liveAntigravityConcurrency?: string;
+  /** Agents at their limit now (D144), from the runner state; shown on Agentes → Geral. */
+  limited?: AgentLimit[];
 }) {
   const [tab, setTab] = useState<SettingsTab>(readTab);
   const [config, setConfig] = useState<Config | null>(null);
@@ -214,21 +219,38 @@ export function SettingsView({
     }
   };
 
-  // Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern).
-  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const i = SETTINGS_TABS.findIndex((s) => s.id === tab);
-    const last = SETTINGS_TABS.length - 1;
+  // The last page opened inside "Agentes", so going back to the folder lands there (card #424).
+  const [agentTab, setAgentTab] = useState<SettingsTab>(() => (topTabOf(tab) === 'agents' ? tab : 'agents'));
+  useEffect(() => {
+    if (topTabOf(tab) === 'agents') setAgentTab(tab);
+  }, [tab]);
+  const top = topTabOf(tab);
+  const openTop = (id: TopSettingsTab) => setTab(id === 'agents' ? agentTab : id);
+
+  // Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern), within the row they are on.
+  const moveKey = (e: KeyboardEvent<HTMLButtonElement>, ids: string[], current: string, open: (id: string) => void, refKey: (id: string) => string) => {
+    const i = ids.indexOf(current);
+    const last = ids.length - 1;
     const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
     if (next < 0) return;
     e.preventDefault();
-    const id = SETTINGS_TABS[next].id;
-    setTab(id);
-    tabRefs.current[id]?.focus();
+    open(ids[next]);
+    tabRefs.current[refKey(ids[next])]?.focus();
   };
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) =>
+    moveKey(e, SETTINGS_TABS.map((s) => s.id), top, (id) => openTop(id as TopSettingsTab), (id) => 'top:' + id);
+  const onAgentTabKey = (e: KeyboardEvent<HTMLButtonElement>) =>
+    moveKey(e, AGENT_TABS.map((s) => s.id), tab, (id) => setTab(id as SettingsTab), (id) => 'agent:' + id);
 
   const doctorProblems = doctor?.filter((c) => !c.ok && c.required).length ?? 0;
   const doctorWarnings = doctor?.filter((c) => !c.ok && !c.required).length ?? 0;
   const tabDirty = (which: SettingsTab) => FIELDS.some((f) => f.tab === which && dirty.includes(f.key));
+  const topDirty = (which: TopSettingsTab) => FIELDS.some((f) => topTabOf(f.tab) === which && dirty.includes(f.key));
+  const doctorPill = (doctorProblems + doctorWarnings > 0 && (
+    <span className={'pill ' + (doctorProblems > 0 ? 'danger' : 'warn')} title={doctorProblems > 0 ? t('settings.view.doctorProblem') : t('settings.view.doctorWarning')}>
+      {doctorProblems + doctorWarnings}
+    </span>
+  )) || null;
 
   const mcpHttp = `claude mcp add --scope user --transport http ${MCP_NAME} http://127.0.0.1:${config?.port ?? 4317}/mcp`;
   const mcpStdio = `claude mcp add --scope user ${MCP_NAME} -- ${CLI_NAME} mcp`;
@@ -247,34 +269,85 @@ export function SettingsView({
             <button
               key={st.id}
               ref={(el) => {
-                tabRefs.current[st.id] = el;
+                tabRefs.current['top:' + st.id] = el;
               }}
               id={'settings-tab-' + st.id}
               role="tab"
-              aria-selected={tab === st.id}
+              aria-selected={top === st.id}
               aria-controls={'settings-panel-' + st.id}
-              tabIndex={tab === st.id ? 0 : -1}
-              className={'subtab' + (tab === st.id ? ' active' : '')}
-              onClick={() => setTab(st.id)}
+              tabIndex={top === st.id ? 0 : -1}
+              className={'subtab' + (top === st.id ? ' active' : '')}
+              onClick={() => openTop(st.id)}
               onKeyDown={onTabKey}
             >
               {st.label}
-              {tabDirty(st.id) && (
+              {topDirty(st.id) && (
                 <span className="subtab-dot" title={t('settings.view.dirtyTitle')} aria-label={t('settings.view.dirtyAria')} />
               )}
-              {st.id === 'claude' && doctorProblems + doctorWarnings > 0 && (
-                <span
-                  className={'pill ' + (doctorProblems > 0 ? 'danger' : 'warn')}
-                  title={doctorProblems > 0 ? t('settings.view.doctorProblem') : t('settings.view.doctorWarning')}
-                >
-                  {doctorProblems + doctorWarnings}
-                </span>
-              )}
+              {st.id === 'agents' && doctorPill}
             </button>
           ))}
         </div>
 
-        <div role="tabpanel" id={'settings-panel-' + tab} aria-labelledby={'settings-tab-' + tab} className="subtab-panel">
+        <div role="tabpanel" id={'settings-panel-' + top} aria-labelledby={'settings-tab-' + top} className="subtab-panel">
+          {/* The "Agentes" folder (card #424): one page for what every agent shares, then one per agent. */}
+          {top === 'agents' && (
+            <div className="subtabs subtabs-nested" role="tablist" aria-label={t('settings.view.agentTabsAria')}>
+              {AGENT_TABS.map((st) => (
+                <button
+                  key={st.id}
+                  ref={(el) => {
+                    tabRefs.current['agent:' + st.id] = el;
+                  }}
+                  id={'settings-agent-tab-' + st.id}
+                  role="tab"
+                  aria-selected={tab === st.id}
+                  tabIndex={tab === st.id ? 0 : -1}
+                  className={'subtab' + (tab === st.id ? ' active' : '')}
+                  onClick={() => setTab(st.id)}
+                  onKeyDown={onAgentTabKey}
+                >
+                  {st.label}
+                  {tabDirty(st.id) && <span className="subtab-dot" title={t('settings.view.dirtyTitle')} aria-label={t('settings.view.dirtyAria')} />}
+                  {st.id === 'claude' && doctorPill}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {tab === 'agents' && (
+            <>
+              <div className="panel">
+                <h3>{t('settings.agents.title')}</h3>
+                {configFields('agents')}
+              </div>
+              <div className="panel">
+                <h3>{t('settings.agents.fallbackTitle')}</h3>
+                <p className="small">{t('settings.agents.fallbackIntro')}</p>
+                <LimitedAgents limited={limited} />
+              </div>
+            </>
+          )}
+
+          {tab === 'openrouter' && (
+            <>
+              <div className="panel">
+                <h3>{t('settings.or.title')}</h3>
+                {configFields('openrouter')}
+              </div>
+              <OpenRouterPanel draft={draft} setDraft={setDraft} notify={notify} />
+            </>
+          )}
+
+          {tab === 'ollama' && (
+            <>
+              <div className="panel">
+                <h3>{t('settings.ol.title')}</h3>
+                {configFields('ollama')}
+              </div>
+              <OllamaPanel draft={draft} setDraft={setDraft} notify={notify} />
+            </>
+          )}
           {tab === 'runs' && <div className="panel">{configFields('runs')}</div>}
 
           {tab === 'organization' && (
@@ -479,6 +552,24 @@ export function SettingsView({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The agents at their limit now (D144), under the explanation of the alternative agent. */
+function LimitedAgents({ limited }: { limited: AgentLimit[] }) {
+  if (!limited.length) return <p className="small muted">{t('settings.agents.limitedNone')}</p>;
+  return (
+    <div className="small">
+      <strong>{t('settings.agents.limitedHead')}</strong>
+      <ul>
+        {limited.map((l) => (
+          <li key={l.agent}>
+            {agentLabel(l.agent)}: {l.reason}
+            {l.until ? t('settings.fb.until', { time: new Date(l.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : ''}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

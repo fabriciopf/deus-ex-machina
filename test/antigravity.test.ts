@@ -64,7 +64,7 @@ describe('agent and model choice', () => {
 
   it('settings validate the agent and turn a saved "gemini" default into Antigravity', () => {
     const ctx = makeContext();
-    expect(() => saveConfig(ctx.config, { defaultAgent: 'gemini' as never })).toThrow(/claude, antigravity ou codex/);
+    expect(() => saveConfig(ctx.config, { defaultAgent: 'gemini' as never })).toThrow(/claude, antigravity, codex, openrouter ou ollama/);
     const saved = saveConfig(ctx.config, { defaultAgent: 'antigravity', antigravityModel: ' gemini-4-neon-high ', antigravityEffort: ' low ' });
     expect(saved).toMatchObject({ defaultAgent: 'antigravity', antigravityModel: 'gemini-4-neon-high', antigravityEffort: 'low' });
     expect(() => saveConfig(ctx.config, { antigravityEffort: 'max' })).toThrow(/low, medium ou high/);

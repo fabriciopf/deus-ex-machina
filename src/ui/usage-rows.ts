@@ -1,4 +1,4 @@
-import type { AgentId, AgyUsageWindow, RunnerState, UsageSnapshot, UsageWindow } from '../shared/domain';
+import { agentLabel, type AgentId, type AgyUsageWindow, type CodexLane, type RunnerState, type UsageSnapshot, type UsageWindow } from '../shared/domain';
 import { locale, t } from './i18n';
 
 /**
@@ -6,7 +6,7 @@ import { locale, t } from './i18n';
  * with the mark of the agent whose plan it is (card #198 review).
  */
 export interface UsageRow {
-  key: 'fiveHour' | 'sevenDay' | 'antigravity';
+  key: 'fiveHour' | 'sevenDay' | 'antigravity' | 'openrouter' | 'openrouterKey' | 'ollama';
   /** Whose usage: Claude Code's plan windows or the Google quota of Antigravity CLI. */
   agent: AgentId;
   /** "5 horas" or "Semana", in the UI language. */
@@ -74,8 +74,33 @@ function antigravityRows(w: AgyUsageWindow | null | undefined, now: number): Usa
   return [windowRow('antigravity', 'antigravity', w.weekly, w, now)];
 }
 
-/** What the ticker needs from the runner state: which agents have runs going, the Antigravity window, the default agent. */
-export type UsageAgents = Pick<RunnerState, 'running' | 'claudeRunning' | 'antigravity' | 'defaultAgent'>;
+/**
+ * OpenRouter and Ollama (D144): what the Board's runs on them consumed today and, for OpenRouter, the
+ * share of the key's own limit. Neither has a plan window like Claude's.
+ */
+function gatewayRows(agent: 'openrouter' | 'ollama', lane: CodexLane | undefined): UsageRow[] {
+  const u = lane?.usage;
+  const rows: UsageRow[] = [];
+  if (agent === 'openrouter' && u && u.keyUtilization !== null) {
+    const pct = Math.round(u.keyUtilization * 100);
+    rows.push({ key: 'openrouterKey', agent, label: t('settings.usage.key'), value: `${pct}%`, pct, elapsed: null, note: t('settings.usage.keyNoReset'), tone: pct >= 95 ? 'danger' : pct >= 80 ? 'attention' : '' });
+  }
+  const runs = t('settings.usage.todayNote', { runs: u?.runsToday ?? 0 });
+  rows.push({
+    key: agent,
+    agent,
+    label: t('settings.usage.today'),
+    value: t('settings.usage.todayValue', { tokens: (u?.tokensToday ?? 0).toLocaleString(locale()) }),
+    pct: null,
+    elapsed: null,
+    note: agent === 'ollama' ? `${runs} · ${t('settings.usage.local')}` : runs,
+    tone: '',
+  });
+  return rows;
+}
+
+/** What the ticker needs from the runner state: which agents have runs going, the Antigravity window, the default agent, the alternative in use. */
+export type UsageAgents = Pick<RunnerState, 'running' | 'claudeRunning' | 'antigravity' | 'defaultAgent'> & Partial<Pick<RunnerState, 'openrouter' | 'ollama' | 'fallback'>>;
 
 /**
  * The lines the ticker cycles through (card #198 review): the usage of every agent with at least one run
@@ -87,10 +112,20 @@ export function usageRows(usage: UsageSnapshot | null, now: number, agents?: Usa
   if (!agents) return claudeRows(usage, now);
   const claudeOn = (agents.claudeRunning ?? agents.running) > 0;
   const agyOn = !!agents.antigravity && agents.antigravity.running > 0;
-  if (!claudeOn && !agyOn) {
-    return agents.defaultAgent === 'antigravity' && agents.antigravity ? antigravityRows(agents.antigravity.window, now) : claudeRows(usage, now);
+  const orOn = !!agents.openrouter && agents.openrouter.running > 0;
+  const olOn = !!agents.ollama && agents.ollama.running > 0;
+  if (!claudeOn && !agyOn && !orOn && !olOn) {
+    // Idle: the agent the next card runs on. With the default one at its limit, that is the alternative (D144).
+    const idle = agents.fallback?.to ?? agents.defaultAgent;
+    if (idle === 'openrouter' || idle === 'ollama') return gatewayRows(idle, agents[idle]);
+    return idle === 'antigravity' && agents.antigravity ? antigravityRows(agents.antigravity.window, now) : claudeRows(usage, now);
   }
-  return [...(claudeOn ? claudeRows(usage, now) : []), ...(agyOn ? antigravityRows(agents.antigravity!.window, now) : [])];
+  return [
+    ...(claudeOn ? claudeRows(usage, now) : []),
+    ...(agyOn ? antigravityRows(agents.antigravity!.window, now) : []),
+    ...(orOn ? gatewayRows('openrouter', agents.openrouter) : []),
+    ...(olOn ? gatewayRows('ollama', agents.ollama) : []),
+  ];
 }
 
 /**
@@ -114,6 +149,12 @@ export function usageTitle(usage: UsageSnapshot | null, now: number, agents?: Us
         ? t('settings.usage.titleAgy', { model: w.model, pct: Math.round(w.utilization * 100), at: w.weekly ? dayClock(w.resetsAt) : t('settings.usage.at', { time: clock(w.resetsAt) }) })
         : t('settings.usage.titleAgyNone'),
     );
+  }
+  for (const g of ['openrouter', 'ollama'] as const) {
+    if (!rows.some((r) => r.agent === g)) continue;
+    const u = agents?.[g]?.usage;
+    parts.push(t('settings.usage.titleGateway', { agent: agentLabel(g), runs: u?.runsToday ?? 0, tokens: (u?.tokensToday ?? 0).toLocaleString(locale()) }));
+    if (g === 'openrouter' && u && u.keyUtilization !== null) parts.push(t('settings.usage.titleKey', { pct: Math.round(u.keyUtilization * 100) }));
   }
   return parts.join('\n\n');
 }

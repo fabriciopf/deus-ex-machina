@@ -21,6 +21,9 @@ const OPEN_ROUTES = new Set([
   '/api/hooks/:event',
   // Automation URL for n8n and scripts: the token in the path is the key.
   '/api/automations/hook/:token',
+  // OpenRouter's redirect after its login (D143): a cross-site navigation carries no SameSite=Strict
+  // cookie; the one-time state in the path, drawn behind the session key, is the key.
+  '/api/providers/openrouter/callback/:state',
 ]);
 
 export function newSessionToken(): string {

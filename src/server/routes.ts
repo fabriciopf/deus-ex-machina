@@ -19,6 +19,8 @@ import { runnerState, type AgentLaneRuntime } from '../service/runner-state.js';
 import { RuleError } from '../service/rules.js';
 import type { CardInput, CardPatch } from '../service/board.js';
 import type { Status } from '../shared/domain.js';
+import { callbackPage, clearOpenRouterKey, finishOpenRouterLogin, listOpenRouterModels, openRouterStatus, saveOpenRouterKey, startOpenRouterLogin } from '../providers/openrouter.js';
+import { ollamaStatus } from '../providers/ollama.js';
 
 type Params = { id: string };
 type Body = Record<string, any>;
@@ -366,6 +368,56 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
   });
   app.get('/api/doctor', async () => ({ checks: await runDoctor(ctx.config, { checkPort: false }) }));
 
+  // ---------- providers (D143): OpenRouter by OAuth, a local Ollama ----------
+
+  // The key never leaves the server: the screen gets only whether there is one and its last 4 characters.
+  app.get('/api/providers/openrouter', async () => openRouterStatus());
+  app.post('/api/providers/openrouter/login', async (req) => {
+    // Back to the address the browser used. OpenRouter takes an http callback only on localhost, so the
+    // loopback IPs go back as "localhost" (the Board answers on both).
+    const host = String(req.headers.host ?? `127.0.0.1:${ctx.config.port}`).replace(/^(127\.0\.0\.1|\[::1\])(?=:|$)/, 'localhost');
+    try {
+      const { url, callbackUrl } = startOpenRouterLogin(`${req.protocol}://${host}`);
+      return { url, callbackUrl };
+    } catch (err) {
+      throw new RuleError('openrouter_login', (err as Error).message, 400);
+    }
+  });
+  // Open route (session.ts): OpenRouter's redirect is a cross-site navigation, which carries no
+  // SameSite=Strict cookie. The one-time state in the path, drawn by the login above, is the key.
+  app.get<{ Params: { state: string } }>('/api/providers/openrouter/callback/:state', async (req, reply) => {
+    const code = String((req.query as Record<string, unknown>)?.code ?? '');
+    reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
+    try {
+      await finishOpenRouterLogin(req.params.state, code);
+      ctx.bus.publish({ type: 'runner.changed' });
+      return callbackPage(true, 'A chave ficou guardada no Board. Os cards com o agente OpenRouter já podem rodar. Esta aba fecha sozinha.');
+    } catch (err) {
+      reply.code(400);
+      return callbackPage(false, (err as Error).message);
+    }
+  });
+  app.put('/api/providers/openrouter/key', async (req) => {
+    try {
+      saveOpenRouterKey(String((req.body as Body)?.key ?? ''), 'manual');
+    } catch (err) {
+      throw new RuleError('openrouter_key', (err as Error).message, 400);
+    }
+    return openRouterStatus();
+  });
+  app.delete('/api/providers/openrouter', async () => {
+    clearOpenRouterKey();
+    return openRouterStatus();
+  });
+  app.get('/api/providers/openrouter/models', async () => {
+    try {
+      return { models: await listOpenRouterModels() };
+    } catch (err) {
+      throw new RuleError('openrouter_models', (err as Error).message, 400);
+    }
+  });
+  app.get('/api/providers/ollama', async () => ollamaStatus(ctx.config.ollamaUrl));
+
   // ---------- import & triage ----------
 
   const importer = () => {
@@ -459,5 +511,12 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
 /** The Antigravity CLI side as the runner decides it now (D100), when the runner is active here. */
 function agyRuntime(ctx: AppContext): AgentLaneRuntime | undefined {
   if (!ctx.runner?.antigravityConcurrency) return undefined;
-  return { concurrency: ctx.runner.antigravityConcurrency(), usage: ctx.runner.antigravityUsage?.() ?? null, window: ctx.runner.antigravityWindow?.() ?? null };
+  return {
+    concurrency: ctx.runner.antigravityConcurrency(),
+    usage: ctx.runner.antigravityUsage?.() ?? null,
+    window: ctx.runner.antigravityWindow?.() ?? null,
+    fallback: ctx.runner.fallbackState?.() ?? null,
+    limited: ctx.runner.limitedAgents?.() ?? [],
+    openRouterUsage: ctx.runner.openRouterUsage?.() ?? null,
+  };
 }

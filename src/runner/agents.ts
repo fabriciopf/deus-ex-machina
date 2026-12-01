@@ -6,7 +6,9 @@ import { packageRoot } from './package-root.js';
 import { enabledPluginsFor, readPluginInventory, type PluginInventory } from './plugins.js';
 import { resolvePluginRules } from '../shared/plugins.js';
 import { protectedBranchPattern } from './push-guard.js';
-import { agentLabel, antigravityEffort, applyAntigravityEffort, codexEffort, isAgentId, modelFitsAgent, type AgentId, type App, type Card } from '../shared/domain.js';
+import { agentLabel, antigravityEffort, applyAntigravityEffort, codexEffort, isAgentId, isGatewayAgent, modelFitsAgent, type AgentId, type App, type Card, type GatewayAgentId } from '../shared/domain.js';
+import { OPENROUTER_ANTHROPIC_BASE, openRouterKey } from '../providers/openrouter.js';
+import { OLLAMA_TOKEN } from '../providers/ollama.js';
 import { boardEnvVars, CLI_NAME, MCP_NAME } from '../shared/brand.js';
 
 /**
@@ -37,6 +39,8 @@ export interface LaunchInput {
   app?: Pick<App, 'plugins'> | null;
   /** Installed plugins; read from `claudeHome` when absent (tests pass their own). */
   pluginInventory?: PluginInventory;
+  /** The Board's environment, for OPENROUTER_API_KEY (tests pass their own). */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface Launch {
@@ -66,7 +70,16 @@ export function resolveAgent(card: Pick<Card, 'agent'>, config: Pick<Config, 'de
 
 /** The model a run of this agent uses: the card's when it fits the agent, else the agent's default. */
 export function resolveModel(card: Pick<Card, 'model'>, config: Config, agent: AgentId): string | null {
-  const fallback = agent === 'antigravity' ? config.antigravityModel : agent === 'codex' ? config.codexModel : config.defaultModel;
+  const fallback =
+    agent === 'antigravity'
+      ? config.antigravityModel
+      : agent === 'codex'
+        ? config.codexModel
+        : agent === 'openrouter'
+          ? config.openrouterModel
+          : agent === 'ollama'
+            ? config.ollamaModel
+            : config.defaultModel;
   const own = card.model && modelFitsAgent(card.model, agent) ? card.model : null;
   return own || fallback || null;
 }
@@ -79,6 +92,9 @@ export function resolveModel(card: Pick<Card, 'model'>, config: Config, agent: A
 export function resolveEffort(card: Pick<Card, 'effort'>, config: Config, agent: AgentId): string | null {
   if (agent === 'codex') return codexEffort(card.effort || config.codexEffort || null);
   if (agent === 'antigravity') return antigravityEffort(card.effort || config.antigravityEffort || null);
+  // OpenRouter and Ollama (D143): only an effort the card asks for. Claude Code turns it into extended
+  // thinking, which a model outside Anthropic's may refuse; the Claude Code default does not apply here.
+  if (isGatewayAgent(agent)) return card.effort || null;
   return card.effort || config.defaultEffort || null;
 }
 
@@ -258,7 +274,56 @@ export function runEnabledPlugins(input: Pick<LaunchInput, 'config' | 'card' | '
   return enabledPluginsFor(rules, input.pluginInventory ?? readPluginInventory(claudeHomeDir(input.config)));
 }
 
-function claudeLaunch(input: LaunchInput): Launch {
+/**
+ * Whether an agent can take a card as the alternative one (D144): OpenRouter connected and with a
+ * default model, Ollama with a default model. The command-line agents count as set up; a missing
+ * executable fails the run with its own message.
+ */
+export function agentReady(agent: AgentId, config: Config, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (agent === 'openrouter') return !!openRouterKey(env) && !!config.openrouterModel;
+  if (agent === 'ollama') return !!config.ollamaModel;
+  return true;
+}
+
+/** A gateway run that cannot start: its settings are missing (no key, no model). The runner ends the run with this message. */
+export class LaunchError extends Error {}
+
+/**
+ * The environment that points Claude Code at OpenRouter or Ollama (D143), from their Claude Code guides:
+ * the base URL (Claude Code appends /v1/messages), the credential as ANTHROPIC_AUTH_TOKEN (sent as
+ * Bearer) and ANTHROPIC_API_KEY set to empty, not unset, so a key of the user's shell does not win. The
+ * model goes to every alias Claude Code resolves on its own (opus, sonnet, haiku, fable, subagents), so
+ * no call falls back to an Anthropic id the endpoint does not serve.
+ */
+export function gatewayEnv(agent: GatewayAgentId, config: Config, model: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  let base: string;
+  let token: string;
+  let fast = model;
+  if (agent === 'openrouter') {
+    const found = openRouterKey(env);
+    if (!found) throw new LaunchError('O OpenRouter não está conectado: entre em Configurações → OpenRouter e use "Entrar com o OpenRouter".');
+    base = OPENROUTER_ANTHROPIC_BASE;
+    token = found.key;
+    fast = config.openrouterFastModel || model;
+  } else {
+    base = config.ollamaUrl.replace(/\/+$/, '');
+    token = OLLAMA_TOKEN;
+  }
+  return {
+    ANTHROPIC_BASE_URL: base,
+    ANTHROPIC_AUTH_TOKEN: token,
+    ANTHROPIC_API_KEY: '',
+    ANTHROPIC_MODEL: model,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_FABLE_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: fast,
+    ANTHROPIC_SMALL_FAST_MODEL: fast,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+  };
+}
+
+function claudeLaunch(input: LaunchInput, agent: 'claude' | GatewayAgentId = 'claude'): Launch {
   const { config, card, runDir, boardUrl, executionId } = input;
   const mcpFile = path.join(runDir, 'mcp.json');
   const boardMcpUrl = `${boardUrl}/mcp`;
@@ -314,8 +379,13 @@ function claudeLaunch(input: LaunchInput): Launch {
   args.push('--disallowedTools', ...disallowedTools(config.prPolicy, protectedBranchList(config.protectedBranches)));
   if (maxTurns && maxTurns > 0) args.push('--max-turns', String(maxTurns));
   // The card's choice wins; then the settings. Empty in both: Claude Code's own default.
-  const model = resolveModel(card, config, 'claude');
-  const effort = resolveEffort(card, config, 'claude');
+  const model = resolveModel(card, config, agent);
+  const effort = resolveEffort(card, config, agent);
+  if (agent !== 'claude' && !model) {
+    throw new LaunchError(agent === 'ollama' ? 'Nenhum modelo do Ollama escolhido: escolha um em Configurações → Ollama ou no card.' : 'Nenhum modelo do OpenRouter escolhido: escolha um em Configurações → OpenRouter ou no card.');
+  }
+  // Checked before any flag is written: a gateway run without its key never starts.
+  const gateway = agent === 'claude' ? {} : gatewayEnv(agent, config, model!, input.env);
   if (model) args.push('--model', model);
   if (effort) args.push('--effort', effort);
   // Same name on the card and on the Claude Code session (shown in VS Code and in `claude --resume`).
@@ -325,7 +395,10 @@ function claudeLaunch(input: LaunchInput): Launch {
   // CLAUDE_CODE_ENTRYPOINT: `claude -p` alone reports `sdk-cli`, which hides the Artifact tool (D60).
   const env: Record<string, string> = {};
   if (config.runnerEntrypoint) env.CLAUDE_CODE_ENTRYPOINT = config.runnerEntrypoint;
-  return { agent: 'claude', bin: config.claudeBin, args, env, unsetEnv: ['CLAUDECODE'], stdin: input.userPrompt, model, effort, presetSession: true };
+  Object.assign(env, gateway);
+  // A gateway run must not inherit the Board's own Anthropic credentials or a Bedrock/Vertex switch (D143).
+  const unsetEnv = agent === 'claude' ? ['CLAUDECODE'] : ['CLAUDECODE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_OAUTH_TOKEN'];
+  return { agent, bin: config.claudeBin, args, env, unsetEnv, stdin: input.userPrompt, model, effort, presetSession: true };
 }
 
 // ---------- Antigravity CLI ----------
@@ -509,5 +582,6 @@ function codexLaunch(input: LaunchInput): Launch {
 
 export function buildLaunch(agent: AgentId, input: LaunchInput): Launch {
   if (agent === 'codex') return codexLaunch(input);
+  if (isGatewayAgent(agent)) return claudeLaunch(input, agent);
   return agent === 'antigravity' ? antigravityLaunch(input) : claudeLaunch(input);
 }

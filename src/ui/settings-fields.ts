@@ -1,19 +1,42 @@
-import { AGENTS, AGENT_LABELS, ANTIGRAVITY_CONCURRENCY_PRESETS, ANTIGRAVITY_EFFORT_LEVELS, ANTIGRAVITY_MODEL_OPTIONS, CODEX_EFFORT_LEVELS, CODEX_CONCURRENCY_PRESETS, CODEX_MODEL_OPTIONS, AUTO_CONCURRENCY, CONCURRENCY_PRESETS, SELF_UPDATE_MODES, EFFORT_LABELS, EFFORT_LEVELS, MODEL_OPTIONS, RESUME_MODES, UNLIMITED_CONCURRENCY } from '../shared/domain';
+import { AGENTS, AGENT_LABELS, ANTIGRAVITY_CONCURRENCY_PRESETS, ANTIGRAVITY_EFFORT_LEVELS, ANTIGRAVITY_MODEL_OPTIONS, CODEX_EFFORT_LEVELS, CODEX_CONCURRENCY_PRESETS, CODEX_MODEL_OPTIONS, OPENROUTER_MODEL_OPTIONS, AUTO_CONCURRENCY, CONCURRENCY_PRESETS, SELF_UPDATE_MODES, EFFORT_LABELS, EFFORT_LEVELS, MODEL_OPTIONS, RESUME_MODES, UNLIMITED_CONCURRENCY } from '../shared/domain';
 import { t, type MessageKey } from './i18n';
 
 export type Config = Record<string, any>;
 
-export type SettingsTab = 'runs' | 'organization' | 'git' | 'claude' | 'antigravity' | 'codex';
+/**
+ * Settings tabs. The agents live in one folder, "Agentes" (card #424): its "Geral" page ('agents') and
+ * one page per agent. SETTINGS_TABS is the top row; AGENT_TABS the row inside the folder.
+ */
+export type SettingsTab = 'runs' | 'organization' | 'git' | 'agents' | 'claude' | 'antigravity' | 'codex' | 'openrouter' | 'ollama';
+export type TopSettingsTab = 'runs' | 'organization' | 'git' | 'agents';
 
 // Labels and hints are getters, read at render time, so they follow the UI language (D90).
-const tab = (id: SettingsTab) => ({
+const tab = <T extends SettingsTab>(id: T) => ({
   id,
   get label() {
     return t(`settings.tab.${id}` as MessageKey);
   },
 });
 
-export const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [tab('runs'), tab('organization'), tab('git'), tab('claude'), tab('antigravity'), tab('codex')];
+export const SETTINGS_TABS: { id: TopSettingsTab; label: string }[] = [tab('runs'), tab('organization'), tab('git'), tab('agents')];
+
+const agentTab = (id: SettingsTab) => ({
+  id,
+  get label() {
+    return t(`settings.agentTab.${id}` as MessageKey);
+  },
+});
+
+/** The pages inside the "Agentes" folder: what all agents share first, then one per agent. */
+export const AGENT_TABS: { id: SettingsTab; label: string }[] = [agentTab('agents'), agentTab('claude'), agentTab('antigravity'), agentTab('codex'), agentTab('openrouter'), agentTab('ollama')];
+
+/** Every page a field or a stored choice can name. */
+export const ALL_SETTINGS_TABS: SettingsTab[] = ['runs', 'organization', 'git', ...AGENT_TABS.map((a) => a.id)];
+
+/** The top tab a page sits under: an agent's page is inside "Agentes". */
+export function topTabOf(tab: SettingsTab): TopSettingsTab {
+  return tab === 'runs' || tab === 'organization' || tab === 'git' ? tab : 'agents';
+}
 
 export interface Field {
   key: string;
@@ -50,7 +73,7 @@ function field(def: Omit<Field, 'label' | 'hint' | 'optionLabels'> & { hasHint?:
 export const FIELDS: Field[] = [
   field({
     key: 'maxConcurrency',
-    tab: 'runs',
+    tab: 'agents',
     type: 'select',
     // The same choices as the selector of the header counter (D83); another number from config.json still shows.
     options: CONCURRENCY_PRESETS,
@@ -60,7 +83,7 @@ export const FIELDS: Field[] = [
   // Antigravity CLI runs have their own limit (D99): next to the Claude Code one, with its own automatic mode (D100).
   field({
     key: 'antigravityConcurrency',
-    tab: 'runs',
+    tab: 'agents',
     type: 'select',
     options: ANTIGRAVITY_CONCURRENCY_PRESETS,
     optionLabels: () => ({ [AUTO_CONCURRENCY]: t('settings.opt.auto'), [UNLIMITED_CONCURRENCY]: t('settings.opt.unlimited'), '0': t('settings.opt.zero') }),
@@ -69,21 +92,41 @@ export const FIELDS: Field[] = [
   // Codex CLI runs have their own fixed limit (D125): no automatic mode, Codex reports no quota.
   field({
     key: 'codexConcurrency',
-    tab: 'runs',
+    tab: 'agents',
     type: 'select',
     options: CODEX_CONCURRENCY_PRESETS,
     optionLabels: () => ({ [UNLIMITED_CONCURRENCY]: t('settings.opt.unlimited'), '0': t('settings.opt.zero') }),
     hasHint: true,
   }),
-  // The agent of every card that does not choose one (D93): a choice about runs, so it lives here, not on an agent's tab.
+  // OpenRouter and Ollama (D143): fixed limits like Codex; a local model shares one machine.
+  field({
+    key: 'openrouterConcurrency',
+    tab: 'agents',
+    type: 'select',
+    options: CODEX_CONCURRENCY_PRESETS,
+    optionLabels: () => ({ [UNLIMITED_CONCURRENCY]: t('settings.opt.unlimited'), '0': t('settings.opt.zero') }),
+    hasHint: true,
+  }),
+  field({
+    key: 'ollamaConcurrency',
+    tab: 'agents',
+    type: 'select',
+    options: CODEX_CONCURRENCY_PRESETS,
+    optionLabels: () => ({ [UNLIMITED_CONCURRENCY]: t('settings.opt.unlimited'), '0': t('settings.opt.zero') }),
+    hasHint: true,
+  }),
+  // The agent of every card that does not choose one (D93), on the folder's first page with what all agents share (card #424).
   field({
     key: 'defaultAgent',
-    tab: 'runs',
+    tab: 'agents',
     type: 'select',
     options: AGENTS,
     optionLabels: () => ({ ...AGENT_LABELS }),
     hasHint: true,
   }),
+  // Alternative agent when the active one is at its limit (D144).
+  field({ key: 'agentFallback', tab: 'agents', type: 'boolean', hasHint: true }),
+  field({ key: 'fallbackAgents', tab: 'agents', type: 'text', hasHint: true }),
   // How a delivered card goes back to the agent (D129); a card can choose its own.
   field({
     key: 'resumeMode',
@@ -185,6 +228,19 @@ export const FIELDS: Field[] = [
   }),
   field({ key: 'codexBin', tab: 'codex', type: 'text', hasHint: true }),
   field({ key: 'codexNetworkAccess', tab: 'codex', type: 'boolean', hasHint: true }),
+  // OpenRouter (D143): Claude Code on openrouter.ai with the key of the login. The page lists the account's models too.
+  field({
+    key: 'openrouterModel',
+    tab: 'openrouter',
+    type: 'select',
+    options: ['', ...OPENROUTER_MODEL_OPTIONS.map((m) => m.id)],
+    optionLabels: () => ({ '': t('settings.opt.noModel'), ...Object.fromEntries(OPENROUTER_MODEL_OPTIONS.map((m) => [m.id, m.label])) }),
+    hasHint: true,
+  }),
+  field({ key: 'openrouterFastModel', tab: 'openrouter', type: 'text', hasHint: true }),
+  // Ollama (D143): Claude Code on the local server. The page lists the models already pulled.
+  field({ key: 'ollamaUrl', tab: 'ollama', type: 'text', hasHint: true }),
+  field({ key: 'ollamaModel', tab: 'ollama', type: 'text', hasHint: true }),
 ];
 
 /** Keys whose draft differs from the saved config. */

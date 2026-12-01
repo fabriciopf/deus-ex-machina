@@ -292,7 +292,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         priority: z.number().int().min(1).max(4).optional(),
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
-        agent: z.enum(['claude', 'antigravity', 'codex']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) ou codex (Codex CLI, da OpenAI); null = o padrão da configuração'),
+        agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
       },
     },
     (args) =>
@@ -352,7 +352,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
           .describe('Labels a tirar do card, pelo nome (maiúsculas não importam); nome que não é label cadastrada dá erro e não muda nada'),
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
-        agent: z.enum(['claude', 'antigravity', 'codex']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) ou codex (Codex CLI, da OpenAI); null = o padrão da configuração'),
+        agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
       },
     },
     (args) =>

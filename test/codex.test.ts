@@ -59,7 +59,7 @@ describe('Codex CLI as an agent', () => {
     expect(loadConfig().codexEffort).toBe('');
     fs.writeFileSync(paths.config(), JSON.stringify({ defaultEffort: 'max', codexEffort: 'low' }));
     expect(loadConfig().codexEffort).toBe('low');
-    expect(() => saveConfig(ctx.config, { defaultAgent: 'gemini' as never })).toThrow(/claude, antigravity ou codex/);
+    expect(() => saveConfig(ctx.config, { defaultAgent: 'gemini' as never })).toThrow(/claude, antigravity, codex, openrouter ou ollama/);
   });
 
   it('the options go as -c overrides: sandbox by card mode, network, extra folders and the card MCP server', () => {

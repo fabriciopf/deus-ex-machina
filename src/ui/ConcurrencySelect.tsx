@@ -52,8 +52,23 @@ export function CodexConcurrencySelect(props: { lane: CodexLane; onChanged: () =
   );
 }
 
+/** The same selector for OpenRouter and Ollama (D143): a fixed number or ∞, like Codex. */
+export function GatewayConcurrencySelect(props: { agent: 'openrouter' | 'ollama'; lane: CodexLane; onChanged: () => void; notify: Notify }) {
+  const field = props.agent === 'openrouter' ? 'openrouterConcurrency' : 'ollamaConcurrency';
+  return (
+    <SettingSelect
+      field={field}
+      value={codexConcurrencyValue(props.lane)}
+      options={codexConcurrencyOptions(props.lane)}
+      ariaLabel={t(`settings.f.${field}`)}
+      onChanged={props.onChanged}
+      notify={props.notify}
+    />
+  );
+}
+
 function SettingSelect(props: {
-  field: 'maxConcurrency' | 'antigravityConcurrency' | 'codexConcurrency';
+  field: 'maxConcurrency' | 'antigravityConcurrency' | 'codexConcurrency' | 'openrouterConcurrency' | 'ollamaConcurrency';
   value: string;
   options: { value: string; label: string }[];
   ariaLabel: string;

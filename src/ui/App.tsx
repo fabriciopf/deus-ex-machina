@@ -23,7 +23,8 @@ import { SORT_STORE_KEYS, parseSort, type CardSort } from './card-sort';
 import { PublishBanner, publishLevel, publishVisible } from './PublishBanner';
 import type { Notice } from './notices';
 import { antigravityConcurrencyValue, antigravityTitle, concurrencyTitle, concurrencyValue, showRunnerPill } from './runner-label';
-import { AntigravityConcurrencySelect, CodexConcurrencySelect, ConcurrencySelect } from './ConcurrencySelect';
+import { AntigravityConcurrencySelect, CodexConcurrencySelect, ConcurrencySelect, GatewayConcurrencySelect } from './ConcurrencySelect';
+import { fallbackText } from './runner-label';
 import { UnseenChip } from './UnseenChip';
 import { UsageChip } from './UsageChip';
 import { AgentMark } from './AgentIcon';
@@ -349,6 +350,32 @@ export function App() {
       node: <div className="banner warning">{t('app.banner.paused', { ready: statusLabel('ready') })}</div>,
     });
   }
+  // The default agent at its limit and the alternative in use (D144): stays while the swap lasts.
+  if (runner?.fallback) {
+    notices.push({
+      key: 'fallback',
+      level: 'warning',
+      node: (
+        <div className="banner warning" role="status" aria-label={t('settings.fb.aria')}>
+          {fallbackText(runner.fallback)}{' '}
+          <button
+            type="button"
+            className="btn link small"
+            onClick={() => {
+              try {
+                localStorage.setItem('cb:settings-tab', 'agents');
+              } catch {
+                /* storage unavailable: settings open on their last tab */
+              }
+              setView('settings');
+            }}
+          >
+            {t('settings.fb.settings')}
+          </button>
+        </div>
+      ),
+    });
+  }
   if (!runner?.paused && runner?.concurrency?.mode === 'fixed' && runner.concurrency.limit === 0 && readyCount > 0) {
     notices.push({
       key: 'zero',
@@ -453,7 +480,7 @@ export function App() {
                   Only while something runs (card #209). */}
               {showRunnerPill(runner) && (
                 <span className="counter runner-usage">
-                  {(runner.antigravity?.shown || runner.codex?.shown) && runner.concurrency ? (
+                  {(runner.antigravity?.shown || runner.codex?.shown || runner.openrouter?.shown || runner.ollama?.shown) && runner.concurrency ? (
                     // Each agent against its own limit (D99), its mark before its count (card #198 review):
                     // "[Claude] 1 de 3 (auto) · [Antigravity] 2 de 2". The mark carries the name; no spinner and no
                     // "rodando" before the count (card #208).
@@ -475,6 +502,16 @@ export function App() {
                           <CodexConcurrencySelect lane={runner.codex} onChanged={() => void load()} notify={notify} />
                         </span>
                       )}
+                      {(['openrouter', 'ollama'] as const).map((g) => {
+                        const lane = runner[g];
+                        if (!lane?.shown) return null;
+                        return (
+                          <span key={g} className="runner-part runner-part-agent" title={t(g === 'openrouter' ? 'settings.conc.titleOpenrouter' : 'settings.conc.titleOllama')}>
+                            <AgentMark agent={g} /> <strong>{lane.running}</strong>
+                            <GatewayConcurrencySelect agent={g} lane={lane} onChanged={() => void load()} notify={notify} />
+                          </span>
+                        );
+                      })}
                     </>
                   ) : (
                     <span className="runner-part" title={concurrencyTitle(runner.concurrency)}>
@@ -642,6 +679,7 @@ export function App() {
           notify={notify}
           liveConcurrency={runner?.concurrency ? concurrencyValue(runner.concurrency) : undefined}
           liveAntigravityConcurrency={runner?.antigravity ? antigravityConcurrencyValue(runner.antigravity) : undefined}
+          limited={runner?.limited ?? []}
         />
       )}
 

@@ -41,6 +41,28 @@ export interface Config {
   codexNetworkAccess: boolean;
   /** Codex CLI runs at the same time, apart from the other agents (D125): 0 to MAX_CONCURRENCY or 'unlimited'. */
   codexConcurrency: number | typeof UNLIMITED_CONCURRENCY;
+  /**
+   * OpenRouter (D143): Claude Code pointed at https://openrouter.ai/api with the key of the OAuth login,
+   * kept in its own file, never here. Model of every run whose card does not choose one (vendor/model).
+   */
+  openrouterModel: string;
+  /** Model of Claude Code's background and Haiku-class calls on OpenRouter; '' = the run's own model. */
+  openrouterFastModel: string;
+  /** OpenRouter runs at the same time (D143): 0 to MAX_CONCURRENCY or 'unlimited'. */
+  openrouterConcurrency: number | typeof UNLIMITED_CONCURRENCY;
+  /** Ollama server (D143): Claude Code talks to its Anthropic-compatible API at this address. */
+  ollamaUrl: string;
+  /** Model of every Ollama run whose card does not choose one; '' = no run starts until one is chosen. */
+  ollamaModel: string;
+  /** Ollama runs at the same time (D143): a local model shares one machine, so 1 by default. */
+  ollamaConcurrency: number | typeof UNLIMITED_CONCURRENCY;
+  /**
+   * Alternative agent when the active one is at its limit (D144): a card whose agent is at its limit runs
+   * on the first agent of `fallbackAgents` that is free and set up. Off by default.
+   */
+  agentFallback: boolean;
+  /** The alternatives in order of preference, comma-separated agent ids ("openrouter, ollama"). */
+  fallbackAgents: string;
   claudeHome: string;
   /** VS Code workspace root: runs start here to load the same CLAUDE.md, skills, settings and memory. */
   workspaceDir: string | null;
@@ -139,6 +161,14 @@ export const DEFAULT_CONFIG: Config = {
   codexEffort: DEFAULT_RUN_EFFORT,
   codexNetworkAccess: true,
   codexConcurrency: 2,
+  openrouterModel: '~anthropic/claude-opus-latest[1m]',
+  openrouterFastModel: '',
+  openrouterConcurrency: 2,
+  ollamaUrl: 'http://localhost:11434',
+  ollamaModel: '',
+  ollamaConcurrency: 1,
+  agentFallback: false,
+  fallbackAgents: 'openrouter, ollama',
   claudeHome: '~/.claude',
   workspaceDir: null,
   heartbeatSeconds: 30,
@@ -308,13 +338,15 @@ export function saveConfig(current: Config, patch: Partial<Config>): Config {
   next.maxConcurrency = parseConcurrency(next.maxConcurrency);
   next.antigravityConcurrency = parseAgentConcurrency(next.antigravityConcurrency);
   next.codexConcurrency = parseCodexConcurrency(next.codexConcurrency);
+  next.openrouterConcurrency = parseFixedConcurrency(next.openrouterConcurrency, 'OpenRouter');
+  next.ollamaConcurrency = parseFixedConcurrency(next.ollamaConcurrency, 'Ollama');
   if (!['none', 'push_branch', 'open_pr'].includes(next.prPolicy)) throw new Error('prPolicy inválida');
   next.defaultModel = String(next.defaultModel ?? '').trim();
   if (next.defaultModel && !isValidModelId(next.defaultModel)) throw new Error(`Modelo inválido: ${next.defaultModel}`);
   next.defaultEffort = String(next.defaultEffort ?? '').trim();
   if (next.defaultEffort && !isEffortLevel(next.defaultEffort)) throw new Error('Effort: use low, medium, high, xhigh ou max.');
   if (!isResumeMode(next.resumeMode)) throw new Error('Modo de retomada: use handoff ou resume.');
-  if (!isAgentId(next.defaultAgent)) throw new Error('Agente padrão: use claude, antigravity ou codex.');
+  if (!isAgentId(next.defaultAgent)) throw new Error('Agente padrão: use claude, antigravity, codex, openrouter ou ollama.');
   next.antigravityBin = String(next.antigravityBin ?? '').trim() || DEFAULT_CONFIG.antigravityBin;
   next.antigravityModel = String(next.antigravityModel ?? '').trim();
   if (next.antigravityModel && !isValidModelId(next.antigravityModel)) throw new Error(`Modelo do Antigravity inválido: ${next.antigravityModel}`);
@@ -325,6 +357,21 @@ export function saveConfig(current: Config, patch: Partial<Config>): Config {
   if (next.codexModel && !isValidModelId(next.codexModel)) throw new Error(`Modelo do Codex inválido: ${next.codexModel}`);
   next.codexEffort = String(next.codexEffort ?? '').trim();
   if (next.codexEffort && !(CODEX_EFFORT_LEVELS as string[]).includes(next.codexEffort)) throw new Error('Effort do Codex: use low, medium, high ou xhigh.');
+  next.openrouterModel = String(next.openrouterModel ?? '').trim();
+  if (next.openrouterModel && !isValidModelId(next.openrouterModel)) throw new Error(`Modelo do OpenRouter inválido: ${next.openrouterModel}`);
+  next.openrouterFastModel = String(next.openrouterFastModel ?? '').trim();
+  if (next.openrouterFastModel && !isValidModelId(next.openrouterFastModel)) throw new Error(`Modelo rápido do OpenRouter inválido: ${next.openrouterFastModel}`);
+  next.ollamaUrl = String(next.ollamaUrl ?? '').trim().replace(/\/+$/, '') || DEFAULT_CONFIG.ollamaUrl;
+  if (!/^https?:\/\/[^\s/]+$/.test(next.ollamaUrl)) throw new Error('ollamaUrl: use o endereço do servidor, como http://localhost:11434.');
+  next.fallbackAgents = String(next.fallbackAgents ?? '')
+    .split(/[,;\s]+/)
+    .map((a) => a.trim().toLowerCase())
+    .filter(Boolean)
+    .join(', ');
+  const unknownAgent = next.fallbackAgents.split(', ').find((a) => a && !isAgentId(a));
+  if (unknownAgent) throw new Error(`Agente alternativo desconhecido: ${unknownAgent}. Use claude, antigravity, codex, openrouter ou ollama.`);
+  next.ollamaModel = String(next.ollamaModel ?? '').trim();
+  if (next.ollamaModel && !isValidModelId(next.ollamaModel)) throw new Error(`Modelo do Ollama inválido: ${next.ollamaModel}`);
   if (!['', 'window', 'background'].includes(next.publishRestartMode)) throw new Error('publishRestartMode: use "", "window" ou "background".');
   next.publishBranch = String(next.publishBranch ?? '').trim() || DEFAULT_CONFIG.publishBranch;
   next.runnerEntrypoint = String(next.runnerEntrypoint ?? '').trim();
@@ -376,6 +423,16 @@ export function parseCodexConcurrency(value: unknown): number | typeof UNLIMITED
   const n = typeof value === 'string' && value.trim() ? Number(value) : value;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_CONCURRENCY) {
     throw new Error(`Execuções simultâneas do Codex CLI: use "∞" ou um número inteiro de 0 a ${MAX_CONCURRENCY}.`);
+  }
+  return n;
+}
+
+/** The limit of an agent with no automatic mode (OpenRouter and Ollama, D143): 'unlimited' or 0 to MAX_CONCURRENCY. */
+export function parseFixedConcurrency(value: unknown, name: string): number | typeof UNLIMITED_CONCURRENCY {
+  if (value === UNLIMITED_CONCURRENCY || value === '∞') return UNLIMITED_CONCURRENCY;
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_CONCURRENCY) {
+    throw new Error(`Execuções simultâneas do ${name}: use "∞" ou um número inteiro de 0 a ${MAX_CONCURRENCY}.`);
   }
   return n;
 }

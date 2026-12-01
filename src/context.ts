@@ -1,5 +1,5 @@
 import type { Config } from './config.js';
-import type { AgyQuotaReading, AgyUsageWindow, ConcurrencyInfo } from './shared/domain.js';
+import type { AgyQuotaReading, AgyUsageWindow, ConcurrencyInfo, AgentFallbackState, AgentLimit } from './shared/domain.js';
 import type { Db } from './db/index.js';
 import type { EventBus } from './server/bus.js';
 import type { BoardService } from './service/board.js';
@@ -24,6 +24,12 @@ export interface RunnerControl {
   antigravityUsage?(): AgyQuotaReading | null;
   /** The quota that limits the Antigravity runs, as one window (card #198 review). */
   antigravityWindow?(): AgyUsageWindow | null;
+  /** The default agent at its limit and the alternative in use (D144). */
+  fallbackState?(): AgentFallbackState | null;
+  /** Every agent at its limit now (D144). */
+  limitedAgents?(): AgentLimit[];
+  /** The OpenRouter key's own limit, last reading (D144). */
+  openRouterUsage?(): { keyUtilization: number | null; keyReset: string | null } | null;
 }
 
 /** Incremental import, filled in by M5. */

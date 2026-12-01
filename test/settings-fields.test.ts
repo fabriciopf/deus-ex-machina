@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { FIELDS, SETTINGS_TABS, dirtyKeys, followLiveValue, toPatchValue } from '../src/ui/settings-fields';
+import { AGENT_TABS, ALL_SETTINGS_TABS, FIELDS, SETTINGS_TABS, dirtyKeys, followLiveValue, topTabOf, toPatchValue } from '../src/ui/settings-fields';
 
 describe('settings tabs', () => {
   it('keeps every config field the screen had before the tabs', () => {
     expect(FIELDS.map((f) => f.key).sort()).toEqual(
       [
+        // Alternative agent at the limit (D144, card #424).
+        'agentFallback',
         'agendaRefreshMinutes',
         'antigravityBin',
         'antigravityConcurrency',
@@ -24,6 +26,7 @@ describe('settings tabs', () => {
         'defaultEffort',
         'defaultModel',
         'defaultPermissionMode',
+        'fallbackAgents',
         'heartbeatSeconds',
         'jiraBaseUrl',
         'jiraProjectKeys',
@@ -34,6 +37,13 @@ describe('settings tabs', () => {
         'mirrorExclude',
         'mirrorGhUser',
         'mirrorRepoPath',
+        // OpenRouter and Ollama (D143, card #424).
+        'ollamaConcurrency',
+        'ollamaModel',
+        'ollamaUrl',
+        'openrouterConcurrency',
+        'openrouterFastModel',
+        'openrouterModel',
         'prPolicy',
         'protectedBranches',
         'resumeMode',
@@ -55,10 +65,20 @@ describe('settings tabs', () => {
   });
 
   it('puts each field on a tab that exists, once', () => {
-    const tabs = SETTINGS_TABS.map((t) => t.id);
-    for (const f of FIELDS) expect(tabs).toContain(f.tab);
+    for (const f of FIELDS) expect(ALL_SETTINGS_TABS).toContain(f.tab);
     expect(new Set(FIELDS.map((f) => f.key)).size).toBe(FIELDS.length);
-    expect(new Set(tabs).size).toBe(tabs.length);
+    expect(new Set(ALL_SETTINGS_TABS).size).toBe(ALL_SETTINGS_TABS.length);
+    // Every page has at least one field, so no page opens empty.
+    for (const tab of ALL_SETTINGS_TABS) expect(FIELDS.some((f) => f.tab === tab), tab).toBe(true);
+  });
+
+  it('groups every agent in one "Agentes" folder (card #424)', () => {
+    expect(SETTINGS_TABS.map((t) => t.id)).toEqual(['runs', 'organization', 'git', 'agents']);
+    expect(AGENT_TABS.map((t) => t.id)).toEqual(['agents', 'claude', 'antigravity', 'codex', 'openrouter', 'ollama']);
+    for (const a of AGENT_TABS) expect(topTabOf(a.id)).toBe('agents');
+    for (const top of ['runs', 'organization', 'git'] as const) expect(topTabOf(top)).toBe(top);
+    // The old top tabs of the agents are pages inside the folder now: a stored choice still opens there.
+    for (const old of ['claude', 'antigravity', 'codex']) expect(ALL_SETTINGS_TABS).toContain(old);
   });
 
   it('keeps model, effort and permission mode on the Claude Code tab (card #43 review)', () => {
@@ -68,14 +88,25 @@ describe('settings tabs', () => {
     expect(tabOf('defaultPermissionMode')).toBe('claude');
   });
 
-  it('puts the default agent on the Runs tab, right after the concurrency, and the Antigravity CLI settings on their own tab (D93)', () => {
+  it('puts the limits, the default agent and the alternative agent on Agentes → Geral, and each agent on its page (D93, card #424)', () => {
     const tabOf = (key: string) => FIELDS.find((f) => f.key === key)?.tab;
-    expect(tabOf('defaultAgent')).toBe('runs');
-    const runs = FIELDS.filter((f) => f.tab === 'runs').map((f) => f.key);
-    // The concurrency limits come first, Claude Code, Antigravity CLI (D99) and Codex CLI (D125).
-    expect(runs.slice(0, 4)).toEqual(['maxConcurrency', 'antigravityConcurrency', 'codexConcurrency', 'defaultAgent']);
+    const general = FIELDS.filter((f) => f.tab === 'agents').map((f) => f.key);
+    // The concurrency limits come first, one per agent (D99, D125, D143), then the default agent and the swap (D144).
+    expect(general).toEqual([
+      'maxConcurrency',
+      'antigravityConcurrency',
+      'codexConcurrency',
+      'openrouterConcurrency',
+      'ollamaConcurrency',
+      'defaultAgent',
+      'agentFallback',
+      'fallbackAgents',
+    ]);
+    expect(FIELDS.some((f) => f.tab === 'runs' && /Concurrency|defaultAgent/.test(f.key))).toBe(false);
     for (const key of ['antigravityModel', 'antigravityEffort', 'antigravityBin']) expect(tabOf(key)).toBe('antigravity');
     for (const key of ['codexModel', 'codexEffort', 'codexBin', 'codexNetworkAccess']) expect(tabOf(key)).toBe('codex');
+    for (const key of ['openrouterModel', 'openrouterFastModel']) expect(tabOf(key)).toBe('openrouter');
+    for (const key of ['ollamaUrl', 'ollamaModel']) expect(tabOf(key)).toBe('ollama');
   });
 });
 

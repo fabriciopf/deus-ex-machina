@@ -51,7 +51,10 @@ const scenario = /\[fake:([a-z_]+)\]/.exec(asked)?.[1] ?? (resume || handoffAt >
 if (process.env.FAKE_CLAUDE_LOG) {
   fs.appendFileSync(
     process.env.FAKE_CLAUDE_LOG,
-    JSON.stringify({ args, prompt, sessionId, scenario, cwd: process.cwd(), cardEnv: process.env.DEXM_CARD_ID, legacyCardEnv: process.env.CLAUDE_BOARD_CARD_ID, entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT }) + '\n',
+    JSON.stringify({ args, prompt, sessionId, scenario, cwd: process.cwd(), cardEnv: process.env.DEXM_CARD_ID, legacyCardEnv: process.env.CLAUDE_BOARD_CARD_ID, entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+      // OpenRouter and Ollama runs (D143): the endpoint, whether a token came, and the model aliases.
+      baseUrl: process.env.ANTHROPIC_BASE_URL ?? null, authToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null,
+      haikuModel: process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL ?? null, opusModel: process.env.ANTHROPIC_DEFAULT_OPUS_MODEL ?? null }) + '\n',
   );
 }
 

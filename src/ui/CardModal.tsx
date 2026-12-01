@@ -22,6 +22,8 @@ interface ConfigDefaults {
   antigravityEffort?: string;
   codexModel?: string;
   codexEffort?: string;
+  openrouterModel?: string;
+  ollamaModel?: string;
   jiraBaseUrl?: string;
   jiraProjectKeys?: string;
   runPlugins?: string;
@@ -257,6 +259,9 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // OpenRouter and Ollama have no fixed model list (D143): the card offers what the key or the server has.
+  const gatewayModels = useGatewayModels((detail?.card.agent ?? (isAgentId(defaults.defaultAgent) ? defaults.defaultAgent : 'claude')) as AgentId);
+
   if (!detail) {
     return (
       <div className="modal-backdrop" onClick={onClose}>
@@ -275,7 +280,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
   // The agent of the next run, and the one that holds the session "Continuar no terminal" resumes.
   const agent: AgentId = card.agent ?? defaultAgent;
   const lastAgent: string = lastExec ? (lastExec.agent ?? 'claude') : agent;
-  const modelOptions = modelOptionsFor(agent);
+  const modelOptions = [...modelOptionsFor(agent), ...gatewayModels.filter((m) => !modelOptionsFor(agent).some((o) => o.id === m.id))];
   // What the settings and the project already say, shown while the card has no rules of its own (D124).
   const inheritedPlugins = [...resolvePluginRules([defaults.runPlugins, apps.find((a) => a.id === card.appId)?.plugins])]
     .map(([name, on]) => (on ? '+' : '-') + name)
@@ -932,7 +937,11 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                           ? defaults.antigravityModel || AGENT_LABELS.antigravity
                           : agent === 'codex'
                             ? defaults.codexModel || AGENT_LABELS.codex
-                            : modelLabel(defaults.defaultModel),
+                            : agent === 'openrouter'
+                              ? defaults.openrouterModel || AGENT_LABELS.openrouter
+                              : agent === 'ollama'
+                                ? defaults.ollamaModel || AGENT_LABELS.ollama
+                                : modelLabel(defaults.defaultModel),
                     })}
                   </option>
                   {[...modelOptions, ...(card.model && !modelOptions.some((m) => m.id === card.model) ? [{ id: card.model, label: card.model }] : [])].map((m) => (
@@ -963,7 +972,10 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                             ? defaults.codexEffort
                               ? effortLabel(defaults.codexEffort)
                               : AGENT_LABELS.codex
-                            : effortLabel(defaults.defaultEffort),
+                            : agent === 'openrouter' || agent === 'ollama'
+                              ? // Only an effort the card asks for goes to OpenRouter or Ollama (D143).
+                                AGENT_LABELS[agent]
+                              : effortLabel(defaults.defaultEffort),
                     })}
                   </option>
                   {EFFORT_LEVELS.map((l) => (
@@ -994,7 +1006,8 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   key={card.plugins ?? ''}
                   className="input"
                   defaultValue={card.plugins ?? ''}
-                  disabled={agent !== 'claude'}
+                  // OpenRouter and Ollama runs are Claude Code too (D143): plugins apply.
+                  disabled={agent !== 'claude' && agent !== 'openrouter' && agent !== 'ollama'}
                   title={t('card.pluginsHint')}
                   placeholder={inheritedPlugins ? t('card.pluginsInherited', { value: inheritedPlugins }) : t('card.pluginsNone')}
                   onBlur={(e) => e.target.value.trim() !== (card.plugins ?? '') && void patch({ plugins: e.target.value.trim() || null })}
@@ -1071,4 +1084,24 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
       </div>
     </div>
   );
+}
+
+/** The models a gateway agent offers on the card (D143): the OpenRouter key's list, or what Ollama pulled. */
+function useGatewayModels(agent: AgentId): { id: string; label: string }[] {
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => {
+    setModels([]);
+    if (agent !== 'openrouter' && agent !== 'ollama') return;
+    let live = true;
+    const url = agent === 'openrouter' ? '/api/providers/openrouter/models' : '/api/providers/ollama';
+    api.get<{ models: { id: string; label: string }[] }>(url).then(
+      (r) => live && setModels((r.models ?? []).map((m) => ({ id: m.id, label: m.label }))),
+      // Not connected, or the server is down: the card keeps the fixed list and what it already has.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [agent]);
+  return models;
 }

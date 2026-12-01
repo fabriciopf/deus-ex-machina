@@ -1,6 +1,6 @@
 # Deus Ex Machina
 
-A local, Trello-style task board that coding agents work through on their own: Claude Code, and also Antigravity CLI and Codex CLI. You create a card, drag it to the agent queue, and the Board runs the CLI installed on your machine (`claude` by default), in a git worktree of its own for that card. Progress shows up live, and the card comes back to you when the agent asks something or finishes.
+A local, Trello-style task board that coding agents work through on their own: Claude Code (also pointed at OpenRouter or a local Ollama), Antigravity CLI and Codex CLI. You create a card, drag it to the agent queue, and the Board runs the CLI installed on your machine (`claude` by default), in a git worktree of its own for that card. Progress shows up live, and the card comes back to you when the agent asks something or finishes.
 
 The command is `dexm`. The project had another name until November 2026; the old command (`claude-board`), MCP server name, `CLAUDE_BOARD_*` variables and `~/.claude-board` folder keep working (see "Renamed from the previous name").
 
@@ -126,7 +126,7 @@ node bin/agy-acp.mjs runs/<id>/agy-run.json
 
 ### Codex CLI as the agent
 
-A card can also run in [Codex CLI](https://github.com/openai/codex) (`codex`, OpenAI): pick "Codex CLI" in the card's "Agent" field, or make it the default on the Runs tab. Install it with `npm i -g @openai/codex` and run `codex login` once in a terminal. The Board drives `codex exec --json` through a small client of its own (D125):
+A card can also run in [Codex CLI](https://github.com/openai/codex) (`codex`, OpenAI): pick "Codex CLI" in the card's "Agent" field, or make it the default in Settings → Agents → General. Install it with `npm i -g @openai/codex` and run `codex login` once in a terminal. The Board drives `codex exec --json` through a small client of its own (D125):
 
 ```text
 node bin/codex-exec.mjs runs/<id>/codex-run.json
@@ -137,6 +137,19 @@ node bin/codex-exec.mjs runs/<id>/codex-run.json
 - **Sandbox:** `workspace-write` by default, `read-only` for a card in plan mode, `danger-full-access` when the card allows everything. `codexNetworkAccess` decides whether its commands reach the network.
 - **Push rules:** codex takes no list of forbidden commands, so the client stops the run when a shell command the `prPolicy` forbids starts, and resumes the session telling codex why. The worktree's pre-push hook is the lock that does not race.
 - **Sessions, effort and limits:** codex picks the session id (`thread_id`); a reply resumes it. The card effort goes as `model_reasoning_effort` (xhigh and max become `xhigh`). Codex runs have their own fixed limit, `codexConcurrency`; there is no automatic mode, since codex reports no quota.
+
+### OpenRouter and Ollama as the agent
+
+Two more agents run **Claude Code itself** against another Anthropic-compatible endpoint (D143): same flags, skills, hooks, plugins, MCP servers and push rules as a Claude Code run; only the endpoint, the credential and the model change. Pick "OpenRouter" or "Ollama" in the card's "Agent" field, or make one the default in Settings → Agents → General.
+
+- **OpenRouter:** Settings → Agents → OpenRouter → "Sign in with OpenRouter". The Board opens openrouter.ai (OAuth with PKCE), OpenRouter sends a one-time code back to `/api/providers/openrouter/callback/<state>` and the Board trades it for an API key. The key is kept in `~/.dexm/openrouter.json`, never in `config.json`, in an API reply or in a run file; only the Claude Code process gets it, as `ANTHROPIC_AUTH_TOKEN`. OpenRouter sends a login back only to `localhost` or `https`: from another machine, paste a key instead, or set `OPENROUTER_API_KEY` in the Board's environment. The page lists the models the key reaches (`GET /api/v1/models/user`). OpenRouter guarantees Claude Code only with Anthropic models served by Anthropic.
+- **Ollama:** install it (ollama.com/download), pull a model with tool calling and a 64k+ context (`ollama pull qwen3.5`), and choose it on Settings → Agents → Ollama, which lists the pulled models. No login: the token is the `ollama` Ollama ignores.
+- **Environment of the run:** `ANTHROPIC_BASE_URL` (`https://openrouter.ai/api` or the Ollama address), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` set to empty, and the model on every alias Claude Code resolves on its own (opus, sonnet, haiku, fable, subagents), so no call falls back to an Anthropic id the endpoint does not serve. Only an effort the card asks for is passed.
+- **Limits and usage:** each has its own fixed limit (`openrouterConcurrency`, 2; `ollamaConcurrency`, 1) and does not count against the Claude plan; their `rate_limit_event` does not move the plan reading either. The header shows the tokens of the day and, for OpenRouter, the share of the key's own limit.
+
+### Alternative agent at the limit
+
+With `agentFallback` on (Settings → Agents → General), a card whose agent is at its limit runs on the first agent of `fallbackAgents` that is free and set up (D144). At the limit means: the Claude plan reading says the 5-hour or the weekly window is full or rejected; the Google quota of Antigravity is empty; or a run of that agent stopped on a usage-limit, rate-limit or credits error (held until the reset the error or the plan gives, else 30 minutes). Ollama is never at a limit. The card keeps its agent: the swap holds for that run, which leaves a comment on the card, and the next run checks again. While the swap lasts, the usage ticker shows the alternative agent and a warning stays in the footer.
 
 ### Cards with several items
 
@@ -276,7 +289,15 @@ Stored in `~/.dexm/config.json` and editable in Settings.
 | `port` | 4317 | Board port |
 | `claudeBin` | `claude` | Claude Code executable |
 | `claudeHome` | `~/.claude` | Claude Code folder |
-| `defaultAgent` | `claude` | Agent of runs when the card does not choose: `claude` (Claude Code), `antigravity` (Antigravity CLI) or `codex` (Codex CLI) |
+| `defaultAgent` | `claude` | Agent of runs when the card does not choose: `claude` (Claude Code), `antigravity` (Antigravity CLI), `codex` (Codex CLI), `openrouter` or `ollama` (Claude Code on those endpoints) |
+| `agentFallback` | `false` | Run a card on an alternative agent while its own is at its limit (D144) |
+| `fallbackAgents` | `openrouter, ollama` | The alternatives, in order of preference |
+| `openrouterModel` | `~anthropic/claude-opus-latest[1m]` | Model of OpenRouter runs when the card does not choose (vendor/model) |
+| `openrouterFastModel` | empty | Model of Claude Code's background (Haiku-class) calls on OpenRouter; empty = the run model |
+| `openrouterConcurrency` | 2 | Concurrent OpenRouter runs: 0 to 20 or `"unlimited"` |
+| `ollamaUrl` | `http://localhost:11434` | Ollama server |
+| `ollamaModel` | empty | Model of Ollama runs when the card does not choose; empty = no Ollama run starts |
+| `ollamaConcurrency` | 1 | Concurrent Ollama runs: 0 to 20 or `"unlimited"` |
 | `antigravityBin` | `agy` | Antigravity CLI executable |
 | `antigravityModel` | empty | Model of Antigravity runs when the card does not choose; empty = Antigravity CLI's default (`agy models` lists them) |
 | `antigravityEffort` | empty | Effort of Antigravity runs when the card does not choose: `low`, `medium` or `high`, swapped into the `-low/-medium/-high` suffix of the model id; empty = the model's own suffix |

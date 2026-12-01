@@ -1,12 +1,13 @@
-import { ANTIGRAVITY_CONCURRENCY_PRESETS, AUTO_CONCURRENCY, CODEX_CONCURRENCY_PRESETS, CONCURRENCY_PRESETS, UNLIMITED_CONCURRENCY, concurrencyOptionLabel, type AntigravityLane, type CodexLane, type ConcurrencyInfo, type RunnerState } from '../shared/domain';
-import { t } from './i18n';
+import { ANTIGRAVITY_CONCURRENCY_PRESETS, AUTO_CONCURRENCY, CODEX_CONCURRENCY_PRESETS, CONCURRENCY_PRESETS, UNLIMITED_CONCURRENCY, concurrencyOptionLabel, agentLabel, type AgentFallbackState, type AntigravityLane, type CodexLane, type ConcurrencyInfo, type RunnerState } from '../shared/domain';
+import { locale, t } from './i18n';
 
 /**
  * Whether the header shows the runner pill, the runs counter plus the usage ticker (card #209): only while
  * a run of any agent is going. Idle, the pill leaves the header; the concurrency setting stays in Settings.
  */
-export function showRunnerPill(runner: Pick<RunnerState, 'running'> | null | undefined): boolean {
-  return !!runner && runner.running > 0;
+export function showRunnerPill(runner: (Pick<RunnerState, 'running'> & Partial<Pick<RunnerState, 'fallback'>>) | null | undefined): boolean {
+  // Also while an alternative agent stands in for one at its limit (D144): its usage stays in view.
+  return !!runner && (runner.running > 0 || !!runner.fallback?.to);
 }
 
 /** Tooltip of the header counter, "N de <seletor>" (D83; no "rodando" since card #208). The automatic limit is never below one (MIN_RUNS). */
@@ -37,6 +38,13 @@ export function concurrencyOptions(c: ConcurrencyInfo): { value: string; label: 
     value,
     label: value === AUTO_CONCURRENCY && c.mode === 'auto' ? `${c.limit} (auto)` : concurrencyOptionLabel(value),
   }));
+}
+
+/** The footer warning while the default agent is at its limit (D144): who, why, until when, and who runs in its place. */
+export function fallbackText(fb: AgentFallbackState): string {
+  const until = fb.limit.until ? t('settings.fb.until', { time: new Date(fb.limit.until * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) }) : '';
+  const base = { from: agentLabel(fb.from), reason: fb.limit.reason, until };
+  return fb.to ? t('settings.fb.warning', { ...base, to: agentLabel(fb.to) }) : t('settings.fb.warningNone', base);
 }
 
 /** The Codex CLI setting as the header selector shows it (D125): its fixed number or ∞. */

@@ -30,6 +30,8 @@ describe('settings tabs', () => {
         'heartbeatSeconds',
         'jiraBaseUrl',
         'jiraProjectKeys',
+        // Slack and e-mail in the foot notice (D146, card #351).
+        'mailRefreshMinutes',
         'maxConcurrency',
         'mirrorAutoMerge',
         'mirrorBaseBranch',
@@ -52,6 +54,7 @@ describe('settings tabs', () => {
         'selfUpdate',
         'selfUpdateAuthors',
         'selfUpdateSource',
+        'slackRefreshMinutes',
         'tokenWeightCacheRead',
         'tokenWeightCacheWrite',
         'tokenWeightInput',

@@ -880,9 +880,12 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   onChange={(e) => void patch({ permissionMode: e.target.value || null })}
                 >
                   <option value="">{t('card.fromSettings')}</option>
-                  {PERMISSION_MODES.filter((m) => m !== 'bypassPermissions').map((m) => (
+                  {card.permissionMode && !PERMISSION_MODES.includes(card.permissionMode) && (
+                    <option value={card.permissionMode}>{card.permissionMode}</option>
+                  )}
+                  {PERMISSION_MODES.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {t(m === 'plan' ? 'card.permissionPlan' : 'card.permissionWorkspaceWrite')}
                     </option>
                   ))}
                 </select>

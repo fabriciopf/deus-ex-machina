@@ -29,7 +29,17 @@ const calls = () =>
     .split('\n')
     .map((l) => JSON.parse(l));
 const arg = (c: { args: string[] }, flag: string) => c.args[c.args.indexOf(flag) + 1];
-const same = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const same = (a: string, b: string) => {
+  const canonical = (value: string) => {
+    const resolved = path.resolve(value);
+    try {
+      return fs.realpathSync.native(resolved).toLowerCase();
+    } catch {
+      return resolved.toLowerCase();
+    }
+  };
+  return canonical(a) === canonical(b);
+};
 
 function queue(title: string, description: string, extra: Record<string, unknown> = {}) {
   const card = ctx.service.createCard({ title, descriptionMd: description, owner: 'claude', ...extra }, 'user', 'manual');

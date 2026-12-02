@@ -36,7 +36,18 @@ export function repoRoot(dir: string): string | null {
 }
 
 export function samePath(a: string, b: string): boolean {
-  const n = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  const n = (p: string) => {
+    const resolved = path.resolve(p);
+    // macOS exposes temporary folders through /var, while child processes report the same
+    // directory through /private/var. Resolve aliases before comparing session working folders.
+    let canonical = resolved;
+    try {
+      canonical = fs.realpathSync.native(resolved);
+    } catch {
+      // A path may not exist yet; lexical comparison still handles that case.
+    }
+    return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+  };
   return n(a) === n(b);
 }
 

@@ -6,6 +6,7 @@ import { ActionButton } from './ActionButton';
 import { api, useServerEvents, type BoardData } from './api';
 import { Board, navigationGrid, readCollapsed } from './Board';
 import { CardModal } from './CardModal';
+import { setBoardRefs } from './markdown';
 import { chimeFor, electRingerTab, playChime, ring, unlockOnFirstGesture } from './chime';
 import { COLUMN_TOAST_LINGER_MS, COLUMN_TOAST_MS, cardHref, cardIdFromHash, columnToastFor } from './column-toast';
 import { MonitorIcon, MoonIcon, PauseIcon, PlayIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './HeaderIcons';
@@ -115,6 +116,11 @@ export function App() {
     try {
       const board = await api.get<BoardData>('/api/board');
       setDefaultAgent(board.defaultAgent);
+      // Before the state change, so the card texts it renders already tell a PR #N from a card (card #449).
+      setBoardRefs({
+        highestCardId: board.cards.reduce((max, c) => Math.max(max, c.id), board.highestCardId ?? 0),
+        links: board.cards.flatMap((c) => (c.links ?? []).map((l) => l.value)),
+      });
       setData(board);
       if (view === 'archived') setArchived((await api.get<BoardData>('/api/board?archived=1')).cards);
     } catch (err) {

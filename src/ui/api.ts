@@ -61,6 +61,8 @@ export interface BoardData {
   apps: App[];
   labels: Label[];
   repositories: Repository[];
+  /** Highest card number, archived cards included (card #449); absent from an older server. */
+  highestCardId?: number;
   runner: RunnerState;
   /** Agent of the runs of a card that picks none (D98); absent from a server older than it. */
   defaultAgent?: string;

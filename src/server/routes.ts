@@ -56,6 +56,8 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       apps: s.listApps(true),
       labels: s.listLabels(),
       repositories: s.listRepositories(),
+      // Archived cards included: a #N up to it can be a card, above it is a PR (card #449).
+      highestCardId: Number((ctx.db.prepare('SELECT MAX(id) AS m FROM cards').get() as { m: number | null } | undefined)?.m ?? 0),
       runner: runnerState(ctx.db, isPaused(ctx), ctx.runner?.concurrency?.(), ctx.config, agyRuntime(ctx)),
       // The cover of a card without its own agent shows this one (D98).
       defaultAgent: ctx.config.defaultAgent,

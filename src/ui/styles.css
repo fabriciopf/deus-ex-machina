@@ -2706,6 +2706,93 @@ html[data-busy] body::before {
   text-overflow: ellipsis;
 }
 
+/* Slack conversations waiting for the user and unread e-mails, in the warnings dock (D146). With both, the
+   panels alternate scrolling up like the usage pill (D83); every panel is as tall as the tallest. */
+.banner.inbox-banner {
+  display: block;
+}
+
+.inbox-viewport {
+  overflow: hidden;
+}
+
+.inbox-track {
+  display: grid;
+  grid-auto-rows: 1fr;
+  will-change: transform;
+}
+
+.inbox-track.animate {
+  transition: transform 0.45s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-track.animate {
+    transition: none;
+  }
+}
+
+.inbox-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inbox-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inbox-count {
+  flex: 1;
+  min-width: 0;
+}
+
+.inbox-count svg {
+  vertical-align: -3px;
+}
+
+.inbox-head a.btn {
+  text-decoration: none;
+}
+
+.inbox-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-items li {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-items a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.inbox-items a:hover {
+  text-decoration: underline;
+}
+
+.inbox-meta {
+  opacity: 0.8;
+}
+
+/* DM or channel at a glance (comment on card #351). */
+.inbox-where.channel {
+  font-weight: 600;
+}
+
 /* Publication strip in the warnings dock (card #173): the whole strip is the button that opens the details. */
 .banner.publish-banner {
   width: 100%;

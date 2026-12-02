@@ -63,6 +63,8 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       defaultAgent: ctx.config.defaultAgent,
       usage: ctx.usage?.get() ?? null,
       agenda: ctx.agenda?.get() ?? null,
+      slack: ctx.slack?.get() ?? null,
+      mail: ctx.mail?.get() ?? null,
       publish: ctx.publisher?.state() ?? null,
       selfUpdate: ctx.selfUpdate?.state() ?? null,
     };

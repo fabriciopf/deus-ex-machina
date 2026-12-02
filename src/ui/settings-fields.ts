@@ -184,6 +184,8 @@ export const FIELDS: Field[] = [
   field({ key: 'claudeHome', tab: 'claude', type: 'text' }),
   field({ key: 'classificationModel', tab: 'claude', type: 'text', hasHint: true }),
   field({ key: 'agendaRefreshMinutes', tab: 'claude', type: 'number', hasHint: true }),
+  field({ key: 'slackRefreshMinutes', tab: 'claude', type: 'number', hasHint: true }),
+  field({ key: 'mailRefreshMinutes', tab: 'claude', type: 'number', hasHint: true }),
   field({ key: 'heartbeatSeconds', tab: 'claude', type: 'number' }),
   field({ key: 'transcriptRetentionDays', tab: 'claude', type: 'number' }),
   // Weights of the "tokens equivalentes" (D126).

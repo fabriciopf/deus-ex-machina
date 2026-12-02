@@ -31,6 +31,7 @@ import { UsageChip } from './UsageChip';
 import { AgentMark } from './AgentIcon';
 import { AgendaBanner, AgendaChip, useNow } from './AgendaChip';
 import { currentEvents } from '../shared/agenda';
+import { InboxBanner, useInboxPending } from './InboxBanner';
 import { AutomationChip } from './AutomationChip';
 import { UpdateBanner, useUiUpdate } from './UpdateBanner';
 import { SelfUpdateBanner, readDismissed } from './SelfUpdateBanner';
@@ -336,6 +337,7 @@ export function App() {
   const readyCount = data ? data.cards.filter((c) => c.status === 'ready').length : 0;
   const agendaNow = useNow(30000);
   const ongoing = data?.agenda?.available ? currentEvents(data.agenda.events, agendaNow) : [];
+  const inbox = useInboxPending(data?.slack, data?.mail);
 
   // Board-wide notices for the strip at the foot (card #173): each with its level; the dock shows errors
   // first, then warnings, then info. Within a level, the order below.
@@ -425,6 +427,9 @@ export function App() {
     notices.push({ key: 'update', level: 'info', node: <UpdateBanner update={uiUpdate.update} dismiss={uiUpdate.dismiss} onOpen={(id) => setOpenId(id)} /> });
   }
   if (ongoing.length > 0) notices.push({ key: 'agenda', level: 'info', node: <AgendaBanner events={ongoing} now={agendaNow} /> });
+  if (inbox.slack.length > 0 || inbox.mail.length > 0) {
+    notices.push({ key: 'inbox', level: 'info', node: <InboxBanner pending={inbox} slack={data?.slack} mail={data?.mail} /> });
+  }
 
   const togglePause = async () => {
     if (!runner) return;

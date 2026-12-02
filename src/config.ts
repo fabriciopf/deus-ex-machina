@@ -116,6 +116,10 @@ export interface Config {
   runnerEntrypoint: string;
   /** Minutes between reads of the calendar for the header (D62); 0 = off. */
   agendaRefreshMinutes: number;
+  /** Minutes between reads of Slack for the conversations waiting for the user (D146); 0 = off. */
+  slackRefreshMinutes: number;
+  /** Minutes between reads of the unread e-mails of the inbox, same notice as Slack (D146); 0 = off. */
+  mailRefreshMinutes: number;
   /** Checkout of the Board's public copy (origin on GitHub); a concluded Board card pushes there and opens a draft PR (D66). '' = off. */
   mirrorRepoPath: string;
   /** Branch of the public repository the PRs target. */
@@ -202,6 +206,8 @@ export const DEFAULT_CONFIG: Config = {
   jiraProjectKeys: '',
   runnerEntrypoint: 'claude-vscode',
   agendaRefreshMinutes: 30,
+  slackRefreshMinutes: 15,
+  mailRefreshMinutes: 15,
   mirrorRepoPath: '',
   mirrorBaseBranch: 'main',
   mirrorExclude: 'DECISIONS.md',
@@ -309,6 +315,8 @@ const NUMBER_KEYS: (keyof Config)[] = [
   'defaultMaxTurns',
   'transcriptRetentionDays',
   'agendaRefreshMinutes',
+  'slackRefreshMinutes',
+  'mailRefreshMinutes',
   'tokenWeightInput',
   'tokenWeightCacheWrite',
   'tokenWeightCacheRead',

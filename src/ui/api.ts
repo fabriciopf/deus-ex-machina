@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { App, CardDetail, CardSummary, Comment, Label, PublishState, Repository, RunnerState, SelfUpdateState, UsageSnapshot } from '../shared/domain';
 import type { AgendaState } from '../shared/agenda';
+import type { SlackState } from '../shared/slack';
+import type { MailState } from '../shared/mail';
 import { locale } from './i18n';
 import { requests } from './pending';
 
@@ -68,6 +70,10 @@ export interface BoardData {
   defaultAgent?: string;
   usage: UsageSnapshot | null;
   agenda: AgendaState | null;
+  /** Slack conversations waiting for the user (D146); absent from a server older than it. */
+  slack?: SlackState | null;
+  /** Unread e-mails of the inbox (D146). */
+  mail?: MailState | null;
   publish: PublishState | null;
   /** Update of the Board from its git remote (D89). */
   selfUpdate: SelfUpdateState | null;

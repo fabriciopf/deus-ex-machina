@@ -5,6 +5,8 @@ import type { EventBus } from './server/bus.js';
 import type { BoardService } from './service/board.js';
 import type { UsageTracker } from './service/usage.js';
 import type { AgendaWatcher } from './service/agenda.js';
+import type { SlackWatcher } from './service/slack.js';
+import type { MailWatcher } from './service/mail.js';
 import type { AutomationEngine, AutomationService } from './service/automations.js';
 import type { PublishState, SelfUpdateState } from './shared/domain.js';
 
@@ -48,6 +50,10 @@ export interface AppContext {
   usage?: UsageTracker;
   /** Next calendar commitments for the header (D62). */
   agenda?: AgendaWatcher;
+  /** Slack conversations waiting for the user, for the strip at the foot (D146). */
+  slack?: SlackWatcher;
+  /** Unread e-mails of the inbox, same notice (D146). */
+  mail?: MailWatcher;
   /** Recurring tasks that create cards (D72). */
   automations?: AutomationService;
   automationEngine?: AutomationEngine;

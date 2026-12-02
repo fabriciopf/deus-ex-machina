@@ -525,8 +525,12 @@ describe('mirror helpers', () => {
 
 describe('signed public commits (card #225)', () => {
   const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  const gitVersion = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '';
+  const gitVersionMatch = /git version (\d+)\.(\d+)/.exec(gitVersion);
+  const hasGitSshSigning = !!gitVersionMatch &&
+    (Number(gitVersionMatch[1]) > 2 || (Number(gitVersionMatch[1]) === 2 && Number(gitVersionMatch[2]) >= 34));
 
-  it.skipIf(!hasSshKeygen)('signs the commit when the public checkout has commit.gpgsign, so installs in auto can verify it', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('signs the commit when the public checkout has commit.gpgsign, so installs in auto can verify it', async () => {
     const key = path.join(path.dirname(mirror), 'signing');
     const r = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'mirror', '-f', key], { windowsHide: true });
     expect(r.status).toBe(0);

@@ -356,6 +356,11 @@ describe('automatic mode (D89)', () => {
 
 describe('automatic mode only applies commits it can trust (card #225)', () => {
   const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  const gitVersion = spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '';
+  const gitVersionMatch = /git version (\d+)\.(\d+)/.exec(gitVersion);
+  // SSH commit signing support was added in Git 2.34. Older versions reject gpg.format=ssh.
+  const hasGitSshSigning = !!gitVersionMatch &&
+    (Number(gitVersionMatch[1]) > 2 || (Number(gitVersionMatch[1]) === 2 && Number(gitVersionMatch[2]) >= 34));
 
   /** An SSH key that signs commits in `dir`; `trusted` puts it in the install's allowed signers. */
   function signWith(dir: string, name: string, trusted: boolean): void {
@@ -375,7 +380,7 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     ctx.config = { ...ctx.config, selfUpdate: 'auto', selfUpdateAuthors: authors };
   };
 
-  it.skipIf(!hasSshKeygen)('applies a version whose commits are signed with a key the install trusts', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('applies a version whose commits are signed with a key the install trusts', async () => {
     signWith(dev, 'maintainer', true);
     auto();
     const sha = push({ 'src/ui/App.tsx': 'export const title = "assinado";\n' });
@@ -425,7 +430,7 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     expect(head()).toBe(before);
   });
 
-  it.skipIf(!hasSshKeygen)('refuses a commit signed with a key the install does not trust', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('refuses a commit signed with a key the install does not trust', async () => {
     signWith(dev, 'stranger', false);
     auto();
     const before = head();
@@ -435,7 +440,7 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     expect(head()).toBe(before);
   });
 
-  it.skipIf(!hasSshKeygen)('checks every new commit, not only the newest', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('checks every new commit, not only the newest', async () => {
     const before = head();
     const unsigned = push({ 'README.md': 'sem assinatura\n' }, 'docs: sem assinatura');
     signWith(dev, 'maintainer', true);
@@ -469,7 +474,7 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     return merge;
   }
 
-  it.skipIf(!hasSshKeygen)('applies a GitHub merge commit that only merges signed commits', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('applies a GitHub merge commit that only merges signed commits', async () => {
     signWith(dev, 'maintainer', true);
     auto();
     const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR";\n' });
@@ -479,7 +484,7 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     expect(head()).toBe(merge);
   });
 
-  it.skipIf(!hasSshKeygen)('refuses a merge commit that carries code of its own', async () => {
+  it.skipIf(!hasSshKeygen || !hasGitSshSigning)('refuses a merge commit that carries code of its own', async () => {
     signWith(dev, 'maintainer', true);
     auto();
     const before = head();

@@ -16,7 +16,7 @@ const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
  * suite into the `unit` and `integration` projects (card #228), every line carries the label; the old
  * pattern did not expect it and the step stayed at 0% for the whole run (card #321).
  */
-const RESULT_LINE = /(?:^|\s)[✓✔×✗❯↓]\s+(?:\|[^|\s]+\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
+const RESULT_LINE = /(?:^|\s)[✓✔×✗❯↓]\s+(?:\|\s*[^|\s]+\s*\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;]*m/g;
 
@@ -51,7 +51,9 @@ export function testProgress(total: number, onPercent: (percent: number, done: n
   let last = -1;
   return (chunk) => {
     if (total <= 0) return;
-    const lines = (rest + chunk).split(/\r?\n/);
+    // Vitest normally ends rows with LF, but its non-TTY reporter and npm's Windows shim can
+    // deliver CR-only row boundaries. Treat both as complete rows so progress advances live.
+    const lines = (rest + chunk).split(/\r\n|\n|\r/);
     rest = lines.pop() ?? '';
     for (const raw of lines) {
       const m = RESULT_LINE.exec(raw.replace(ANSI, ''));

@@ -39,6 +39,14 @@ describe('test progress of a publication (card #213)', () => {
     ]);
   });
 
+  it('reads CR-delimited rows and labels padded by the reporter', () => {
+    const seen: [number, number][] = [];
+    const feed = testProgress(2, (p, d) => seen.push([p, d]));
+    feed(' ✓ | unit | test/a.test.ts (2 tests)\r');
+    feed(' × | integration | test/b.test.ts (1 test | 1 failed)\r');
+    expect(seen).toEqual([[50, 1], [100, 2]]);
+  });
+
   it('never passes 100% and stays quiet without a total', () => {
     const seen: number[] = [];
     const feed = testProgress(1, (p) => seen.push(p));

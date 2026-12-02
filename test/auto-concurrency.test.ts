@@ -416,7 +416,7 @@ describe('two agents: the automatic pace is Claude Code only, Antigravity CLI ha
     expect(state().antigravity?.limit).toBeNull();
     ctx.config.antigravityConcurrency = 2;
     // Leave the queue empty for the tests below.
-    for (const c of ctx.service.listCards()) if (c.status === 'ready') ctx.service.moveCard(c.id, { status: 'todo' }, 'user');
+    for (const c of ctx.service.listCards()) if (c.status === 'ready') ctx.service.moveCard(c.id, { status: 'backlog' }, 'user');
   });
 
   it('the counter says how many runs are of each agent', () => {

@@ -87,7 +87,16 @@ function replayState(transcriptPath: string, upTo?: number): StreamState {
 
 /** Tools a run may never use, by git policy. Prefix patterns are best effort, see DECISIONS.md. */
 const samePath = (a: string, b: string) => {
-  const n = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+  const n = (p: string) => {
+    const resolved = path.resolve(p);
+    let canonical = resolved;
+    try {
+      canonical = fs.realpathSync.native(resolved);
+    } catch {
+      // The target may not exist yet; retain the lexical path in that case.
+    }
+    return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+  };
   return n(a) === n(b);
 };
 

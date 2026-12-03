@@ -5,6 +5,7 @@ import { toggleLabelsExpanded, useLabelsExpanded } from './label-display';
 import { AgentAvatar } from './AgentIcon';
 import { useDefaultAgent } from './default-agent';
 import { statusLabel, statusShortLabel, t } from './i18n';
+import { tileChecklistLines } from './tile-checklist';
 import { tokenBadge } from './token-badge';
 
 /** Small dot on a card in "Em revisão" or "Aguardando você" not opened since it got there (D84, D95). */
@@ -12,7 +13,7 @@ export function UnseenDot({ status }: { status: Status }) {
   return <span className="unseen-dot" role="img" aria-label={t('board.tile.unseen')} title={t('board.tile.unseenTitle', { status: statusLabel(status) })} />;
 }
 
-/** Checklist items shown on the cover; the rest is summed up as "+N itens". */
+/** Tasks of a split card shown on the cover; the rest is summed up as "+N tarefas". The checklist follows `tileChecklistLines` (D147). */
 const MAX_ITEMS = 6;
 
 interface Props extends HTMLAttributes<HTMLDivElement> {
@@ -108,15 +109,20 @@ export const CardTile = forwardRef<HTMLDivElement, Props>(function CardTile(
       )}
       {showsChecklistOnTile(card) && (
         <ul className="card-checklist" aria-label={t('board.tile.checklist', { done: card.checklistDone, total: card.checklistTotal })}>
-          {card.checklist.slice(0, MAX_ITEMS).map((item, i) => (
-            <li key={i} className={item.done ? 'done' : ''}>
-              <span className="check" aria-hidden="true">
-                {item.done ? '✓' : ''}
-              </span>
-              <span className="text">{item.text}</span>
-            </li>
-          ))}
-          {card.checklist.length > MAX_ITEMS && <li className="more">{card.checklist.length - MAX_ITEMS === 1 ? t('board.tile.moreItem') : t('board.tile.moreItems', { count: card.checklist.length - MAX_ITEMS })}</li>}
+          {tileChecklistLines(card.checklist).map((line) =>
+            line.kind === 'item' ? (
+              <li key={line.index} className={line.item.done ? 'done' : ''}>
+                <span className="check" aria-hidden="true">
+                  {line.item.done ? '✓' : ''}
+                </span>
+                <span className="text">{line.item.text}</span>
+              </li>
+            ) : (
+              <li key={`hidden-${line.start}`} className="more">
+                {t(line.done ? 'board.tile.moreDoneItems' : 'board.tile.moreItems', { count: line.count })}
+              </li>
+            ),
+          )}
         </ul>
       )}
       <div className="card-meta">

@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/server/app.js';
 import { AutomationEngine, AutomationService } from '../src/service/automations.js';
-import { runCardState, runOutcome } from '../src/ui/AutomationsView.js';
+import { HIDE_DONE_RUNS_KEY, isRunDone, readHideDoneRuns, runCardState, runOutcome, visibleRuns } from '../src/ui/AutomationsView.js';
 import { makeContext } from './helpers.js';
 
 // Card #160, after review: a recurring automation stays on the list after it runs, and the screen shows
@@ -107,6 +107,49 @@ describe('history of runs', () => {
     expect(runCardState({ outcome: 'card', cardId: 7, cardStatus: 'done', cardArchived: true })).toBe('arquivado');
     expect(runCardState({ outcome: 'card', cardId: null, cardStatus: null, cardArchived: false })).toBe('card apagado');
     expect(runCardState({ outcome: 'nothing', cardId: null, cardStatus: null, cardArchived: false })).toBe('');
+  });
+});
+
+describe('hide done runs (card #474)', () => {
+  const runs = [
+    { id: 1, cardStatus: 'done' as const },
+    { id: 2, cardStatus: 'review' as const },
+    { id: 3, cardStatus: null },
+    { id: 4, cardStatus: 'done' as const },
+  ];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('hides only the runs whose card is done, and shows all when off', () => {
+    expect(visibleRuns(runs, true).map((r) => r.id)).toEqual([2, 3]);
+    expect(visibleRuns(runs, false).map((r) => r.id)).toEqual([1, 2, 3, 4]);
+    expect(isRunDone({ cardStatus: 'review' })).toBe(false);
+    expect(isRunDone({ cardStatus: null })).toBe(false);
+  });
+
+  it('comes on by default and only a stored off turns it off', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+    expect(readHideDoneRuns()).toBe(true);
+    store.set(HIDE_DONE_RUNS_KEY, '0');
+    expect(readHideDoneRuns()).toBe(false);
+    store.set(HIDE_DONE_RUNS_KEY, '1');
+    expect(readHideDoneRuns()).toBe(true);
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(readHideDoneRuns()).toBe(true);
+  });
+
+  it('has the label and the all-hidden message in the three languages', async () => {
+    const { automations } = await import('../src/ui/i18n/automations.js');
+    expect(JSON.stringify(automations)).toContain('Esconder concluídas');
+    expect(JSON.stringify(automations)).toContain('Hide done');
+    expect(JSON.stringify(automations)).toContain('Ocultar concluidas');
   });
 });
 

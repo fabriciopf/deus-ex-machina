@@ -15,6 +15,9 @@ export interface SlackItem {
   at: string;
   /** What it is about, a few words written by the model. */
   topic: string;
+  /** Slack channel id of the conversation and `ts` of the newest message, when the model gave them: they tie the item to the reactions read on it. */
+  channel?: string;
+  ts?: string;
 }
 
 export interface SlackState {
@@ -58,9 +61,24 @@ export function parseSlackAnswer(text: string): SlackItem[] | null {
     if (!from || Number.isNaN(Date.parse(at))) continue;
     const where = typeof raw.where === 'string' && raw.where.trim() ? raw.where.trim() : 'DM';
     const topic = typeof raw.topic === 'string' ? raw.topic.trim() : '';
-    out.push({ kind: slackKind(raw.kind, where), from: clip(from, MAX_NAME), where: clip(where, MAX_NAME), at, topic: clip(topic, MAX_TOPIC) });
+    const item: SlackItem = { kind: slackKind(raw.kind, where), from: clip(from, MAX_NAME), where: clip(where, MAX_NAME), at, topic: clip(topic, MAX_TOPIC) };
+    if (typeof raw.channel === 'string' && raw.channel.trim()) item.channel = raw.channel.trim();
+    if (typeof raw.ts === 'string' && raw.ts.trim()) item.ts = raw.ts.trim();
+    out.push(item);
   }
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, SLACK_MAX_ITEMS);
+}
+
+/** Key of a message for the reactions guard: channel id and `ts`. */
+export const reactionKey = (channel: string, ts: string) => `${channel.trim()}/${ts.trim()}`;
+
+/**
+ * An emoji of the user on the newest message counts as answered (comment on card #351). The model is told
+ * to drop those; this drops them again by what the reactions tool really returned, so a slip of the model
+ * does not show a conversation the user already acknowledged.
+ */
+export function dropReacted<T extends { channel?: string; ts?: string }>(items: T[], reacted: Set<string>): T[] {
+  return items.filter((i) => !(i.channel && i.ts && reacted.has(reactionKey(i.channel, i.ts))));
 }
 
 /** The kind the model gave, or the one its `where` shows ("#canal" = channel, "grupo …" = group). */

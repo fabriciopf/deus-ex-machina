@@ -3,8 +3,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server/app.js';
 import { MISSES_TO_HIDE as SLACK_MISSES_TO_HIDE } from '../src/service/connector-watcher.js';
-import { readSlackStream, slackPrompt, SlackWatcher } from '../src/service/slack.js';
-import { newestAt, parseSlackAnswer, pendingSlack, SLACK_MAX_ITEMS, slackKind } from '../src/shared/slack.js';
+import { readSlackStream, slackMe, slackPrompt, slackSpec, SlackWatcher } from '../src/service/slack.js';
+import { dropReacted, newestAt, parseSlackAnswer, pendingSlack, reactionKey, SLACK_MAX_ITEMS, slackKind } from '../src/shared/slack.js';
 import { makeContext, tempDir } from './helpers.js';
 
 const FAKE = path.resolve('test/fake-slack.mjs');
@@ -91,6 +91,47 @@ describe('reading the stream', () => {
     const failed2 = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'y', is_error: true, content: 'x' }] } });
     expect(readSlackStream([init([TOOL]), call, ok, call2, failed2, result]).data).toBeNull();
   });
+
+  // Comment on card #351: an emoji of the user on the newest message counts as answered.
+  describe('an emoji of the user counts as answered', () => {
+    const REACT = 'mcp__claude_ai_Slack__slack_get_reactions';
+    const two =
+      '{"me":"U0B9BTH62CS","items":[' +
+      '{"kind":"dm","where":"DM","from":"Maicon","at":"2026-12-02T17:43:08-03:00","topic":"a","channel":"D0B9QLA0H1V","ts":"1796244188.668069"},' +
+      '{"kind":"dm","where":"DM","from":"Dmitriy","at":"2026-12-02T14:00:11-03:00","topic":"b","channel":"D0BP6MGNJBU","ts":"1796230811.101659"}]}';
+    const react = (id: string, channel: string, ts: string) =>
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: REACT, input: { channel_id: channel, message_ts: ts } }] } });
+    const reacted = (id: string, text: string, isError = false) =>
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: [{ type: 'text', text }] }] } });
+    const res = (a: string) => JSON.stringify({ type: 'result', is_error: false, result: a });
+    // Real result of slack_get_reactions (2026-12-03).
+    const MINE = '{"result":"Reactions on message:\\n\\n:+1::skin-tone-2: × 1 — Fabrício Figueiredo (U0B9BTH62CS)"}';
+    const OTHERS = '{"result":"Reactions on message:\\n\\n:eyes: × 1 — Maicon Lara (U0AE3P73K9Q)"}';
+
+    it('drops the message the user reacted to, even when the model kept it', () => {
+      const lines = [init([TOOL]), call, ok, react('r1', 'D0B9QLA0H1V', '1796244188.668069'), reacted('r1', MINE), res(two)];
+      expect(readSlackStream(lines).data?.items.map((i) => i.from)).toEqual(['Dmitriy']);
+    });
+    it('keeps it when only someone else reacted, when the reactions call failed, or without the user id', () => {
+      const base = [init([TOOL]), call, ok, react('r1', 'D0B9QLA0H1V', '1796244188.668069')];
+      expect(readSlackStream([...base, reacted('r1', OTHERS), res(two)]).data?.items).toHaveLength(2);
+      expect(readSlackStream([...base, reacted('r1', 'auth', true), res(two)]).data?.items).toHaveLength(2);
+      expect(readSlackStream([...base, reacted('r1', MINE), res(two.replace('"me":"U0B9BTH62CS",', ''))]).data?.items).toHaveLength(2);
+    });
+    it('a failed reactions call does not fail the read', () => {
+      expect(readSlackStream([init([TOOL]), call, ok, react('r1', 'D0B9QLA0H1V', '1'), reacted('r1', 'x', true), res(two)]).data).not.toBeNull();
+    });
+    it('the answer keeps channel and ts; the prompt asks for the reactions and the tool is allowed', () => {
+      const [item] = parseSlackAnswer(two)!;
+      expect(item).toMatchObject({ channel: 'D0B9QLA0H1V', ts: '1796244188.668069' });
+      expect(dropReacted([item], new Set([reactionKey('D0B9QLA0H1V', '1796244188.668069')]))).toEqual([]);
+      const p = slackPrompt(new Date('2026-12-03T12:00:00Z'));
+      expect(p).toContain('slack_get_reactions');
+      expect(p).toContain('response_format "detailed", include_context false');
+      expect(slackMe(two)).toBe('U0B9BTH62CS');
+      expect(slackSpec.allowedTools).toContain(REACT);
+    });
+  });
 });
 
 describe('SlackWatcher', () => {
@@ -125,7 +166,7 @@ describe('SlackWatcher', () => {
     expect(callLine.args).not.toContain('--safe-mode');
     expect(callLine.args).not.toContain('--strict-mcp-config');
     expect(callLine.args[callLine.args.indexOf('--tools') + 1]).toBe('ToolSearch');
-    expect(callLine.args[callLine.args.indexOf('--allowedTools') + 1]).toBe(`ToolSearch,${TOOL}`);
+    expect(callLine.args[callLine.args.indexOf('--allowedTools') + 1]).toBe(`ToolSearch,${TOOL},mcp__claude_ai_Slack__slack_get_reactions`);
     const app = await buildApp(ctx);
     const board = (await app.inject({ method: 'GET', url: '/api/board' })).json();
     expect(board.slack.items).toHaveLength(1);

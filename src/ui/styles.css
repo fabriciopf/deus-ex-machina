@@ -3112,8 +3112,25 @@ html[data-busy] body::before {
 }
 
 .automation-runs h3 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 15px;
+}
+
+/* Title and the "hide done" switch on one line (card #474). */
+.automation-runs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.runs-hide-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
 }
 
 .list.runs-list {

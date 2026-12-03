@@ -335,13 +335,54 @@ function AutomationRow({
   );
 }
 
+/** Where the "hide done" choice of the history is kept; on by default, so only a stored '0' turns it off (card #474). */
+export const HIDE_DONE_RUNS_KEY = 'cb:runs-hide-done';
+
+export function readHideDoneRuns(): boolean {
+  try {
+    return localStorage.getItem(HIDE_DONE_RUNS_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** A run counts as done when its card is in Concluída, archived or not; a run without a card never is. */
+export function isRunDone(run: Pick<AutomationRun, 'cardStatus'>): boolean {
+  return run.cardStatus === 'done';
+}
+
+/** The runs the history shows: all of them, or those whose card is not done yet. */
+export function visibleRuns<R extends Pick<AutomationRun, 'cardStatus'>>(runs: R[], hideDone: boolean): R[] {
+  return hideDone ? runs.filter((r) => !isRunDone(r)) : runs;
+}
+
 /** Latest runs of all automations: when, which, why, how it ended and the card it made (card #160). */
-function RunHistory({ runs, onOpen }: { runs: AutomationRun[]; onOpen: (cardId: number) => void }) {
+function RunHistory({ runs: allRuns, onOpen }: { runs: AutomationRun[]; onOpen: (cardId: number) => void }) {
+  const [hideDone, setHideDone] = useState(readHideDoneRuns);
+  const runs = visibleRuns(allRuns, hideDone);
+  const toggleHideDone = (next: boolean) => {
+    setHideDone(next);
+    try {
+      localStorage.setItem(HIDE_DONE_RUNS_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  };
   return (
     <section className="automation-runs" aria-label={t('automations.history.title')}>
-      <h3>{t('automations.history.title')}</h3>
-      {runs.length === 0 ? (
+      <div className="automation-runs-head">
+        <h3>{t('automations.history.title')}</h3>
+        {allRuns.length > 0 && (
+          <label className="muted small runs-hide-done">
+            <input type="checkbox" checked={hideDone} onChange={(e) => toggleHideDone(e.target.checked)} />
+            {t('automations.history.hideDone')}
+          </label>
+        )}
+      </div>
+      {allRuns.length === 0 ? (
         <p className="muted small">{t('automations.history.empty')}</p>
+      ) : runs.length === 0 ? (
+        <p className="muted small">{t('automations.history.allDone')}</p>
       ) : (
         <div className="list runs-list">
           {runs.map((r) => {

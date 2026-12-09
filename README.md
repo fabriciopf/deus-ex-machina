@@ -4,9 +4,25 @@ A local, Trello-style task board that coding agents work through on their own: C
 
 The command is `dexm`. The project had another name until November 2026; the old command (`claude-board`), MCP server name, `CLAUDE_BOARD_*` variables and `~/.claude-board` folder keep working (see "Renamed from the previous name").
 
-Everything runs on `127.0.0.1`, with no login and no cloud: one process serves the API, the web UI, the runner and an MCP server.
+Everything runs on `127.0.0.1`, with no account and no cloud: one process serves the API, the web UI, the runner and an MCP server.
 
-> **Language:** the UI speaks Brazilian Portuguese, English and Spanish: pick one with the globe button in the header (by default, the browser's language). The prompts the runner sends to the agent, the CLI messages and the texts the server writes (system comments, error messages) stay in Brazilian Portuguese. The list names below are given in English with the Portuguese label the UI shows.
+![Deus Ex Machina at work: a card created, queued, run by the agent, answered, reviewed and approved; an automation written in plain words; the Tracking view; the agents and the calendar, Slack and e-mail notices](docs/demo.gif)
+
+*The recording uses artificial data. The agent in it is a stand-in that speaks Claude Code's stream format and calls the Board's real MCP server, so every card move, checklist tick and token count on screen comes from the Board itself; only the calendar, Slack and e-mail notices are injected (see [Development](#development)).*
+
+## Highlights
+
+- **Columns for every stage:** backlog, the agent's queue, in progress, waiting on you, waiting on others, in review and done. Drag a card to the queue and the runner starts the agent on it, in a git worktree of its own ([How the board works](#how-the-board-works)).
+- **Plain words in, cards out:** create a card with `n`, describe it like you would to a teammate; on its first run the agent names the task, plans a checklist and reports progress on the card while it works.
+- **Only what needs you:** the **To-dos** tab lists the questions the agents asked, the deliveries to review and your overdue cards, by priority ([To-dos](#to-dos)).
+- **Automations in natural language:** "every Monday at 9am, list the pull requests idle for over 3 days" becomes a schedule, a watch on Gmail, Slack, Calendar, Drive, Jira or Notion, or a URL to call; each run becomes a card ([Automations](#automations)).
+- **Notices where you are looking:** a chime, a toast with the card's link and a desktop notification when a card needs you; the next calendar event in the header, the meeting going on now with a button to join, and the Slack conversations and unread e-mails waiting for you at the foot of the board ([Notifications, calendar, Slack and e-mail](#notifications-calendar-slack-and-e-mail)).
+- **Token use in view and under control:** each card and each run shows its tokens weighted by price; the header shows the 5-hour and weekly windows of your plan, and the automatic mode paces the runs to fit them ([Plan usage and tokens](#plan-usage-and-tokens)).
+- **Several agents, one board:** Claude Code (also on OpenRouter or a local Ollama), Antigravity CLI and Codex CLI, chosen per card or as the default, with an alternative agent when one hits its limit ([The runner](#the-runner)).
+- **Tracking:** burndown, created × done, lead time, review wait and the cards stuck the longest, rebuilt from the history the Board already keeps ([Tracking](#tracking)).
+- **Safe by default:** no push unless you allow it, never to protected branches, a `pre-push` hook in every run, and only you move a card to Done ([Security](#security)).
+
+> **Language:** the UI speaks Brazilian Portuguese, English and Spanish: pick one with the globe button in the header (by default, the browser's language). The prompts the runner sends to the agent, the CLI messages and the texts the server writes (system comments, error messages) stay in Brazilian Portuguese. The list names below are the ones the English UI shows, with the Portuguese label in parentheses.
 
 ## Requirements
 
@@ -40,9 +56,9 @@ The Board must run on the same machine where you use Claude Code, because it rea
 
 1. `dexm doctor` lists what is missing (Node, `claude` on the PATH, git, a free port, transcript retention).
 2. `dexm start` and open <http://127.0.0.1:4317>.
-3. Under **Importação** (Import), click **Manter 365 dias** (keep 365 days). By default Claude Code deletes transcripts older than 30 days, and the import reads its history from them. The Board backs up `settings.json` before changing it.
-4. Under **Importação**, click **Ler o histórico** (read history). Sessions with signs of unfinished work become cards in Triage.
-5. Under **Configurações** (Settings), install the hooks if you want the sessions you open yourself to show up on the board.
+3. In the header menu (☰), under **Import** (Importação), click **Keep 365 days**. By default Claude Code deletes transcripts older than 30 days, and the import reads its history from them. The Board backs up `settings.json` before changing it.
+4. Under **Import**, click **Read the history**. Sessions with signs of unfinished work become cards in Triage.
+5. Under **Settings** (Configurações), install the hooks if you want the sessions you open yourself to show up on the board.
 6. Register the Board's MCP server in Claude Code, so you can say "turn this into a card" in any session:
 
 ```bash
@@ -56,18 +72,36 @@ claude mcp add --scope user --transport http dexm http://127.0.0.1:4317/mcp
 | Triage (Triagem) | Import suggestions not accepted yet | System |
 | Not started (Não iniciada) | Backlog, outside the agent's queue | You |
 | Ready for the agent (Pronta para o agente) | The runner's queue | You or the agent |
-| In progress (Em andamento) | A run is going on now | Runner |
-| Waiting for you (Aguardando você) | The agent asked something, or the run failed | Runner or MCP |
-| Waiting for a third party (Aguardando terceiro) | Depends on someone else, a deploy or access, or on the tasks of a split card | You or the agent |
+| In progress (agent) (Em andamento) | A run is going on now | Runner |
+| Waiting on you (Aguardando você) | The agent asked something, or the run failed | Runner or MCP |
+| Waiting on others (Aguardando terceiro) | Depends on someone else, a deploy or access, or on the tasks of a split card | You or the agent |
 | In review (Em revisão) | The agent finished; you still have to check | Runner or MCP |
 | Done (Concluída) | Approved by you | Only you |
 
-- **Send to the agent:** drag the card to "Ready for the agent" or use the button on the card. A card you own does not enter the queue; the Board asks whether to hand it to the agent.
-- **Answer:** when the agent asks, the card goes to "Waiting for you" with the question highlighted and the options as buttons. Answering puts the card back in the queue, and the runner resumes the same session (`claude --resume`).
-- **Review:** in "In review", **Approve** moves the card to "Done", and **Request changes** sends it back to the agent with your comment. By default it starts a new session with a handoff package (last summary, the branch's git, new and older comments) instead of rereading the previous session; the card's "Resuming" field or the `resumeMode` setting can keep `claude --resume` (D129).
-- **Stop:** kills the agent's process and everything it started. The card goes to "Waiting for you", and **Try again** resumes where it stopped.
+- **Create:** `n` (or "+ Add card" at the foot of a column) opens a title field; open the card to write the description (`e`), set the project, labels, priority, due date, repositories, agent, model and effort. Paste an image (Ctrl+V) into the description or a comment and it is stored with the card.
+- **Send to the agent:** drag the card to "Ready for the agent" or use the button on the card. The owner of a card is whoever created it (you, or the agent through the MCP) and only you change it, in the card's "Owner" field; it plays no part in the queue: a card of yours in "Ready for the agent" runs like any other.
+- **Answer:** when the agent asks, the card goes to "Waiting on you" with the question highlighted and the options as buttons. Answering puts the card back in the queue, and the runner resumes the same session (`claude --resume`).
+- **Comment while it runs:** a comment you write on a card in progress reaches the agent in the reply to its next call to the Board's MCP server, and the agent cannot deliver before reading it. A run that ends without reading it goes back to the queue in the same session.
+- **Review:** a card in "In review" opens with the agent's delivery on top. **Approve** (`a`) moves it to "Done" and opens the next card of the column; **Ask for changes** sends it back to the agent with your comment. By default it starts a new session with a handoff package (last summary, the branch's git, new and older comments) instead of rereading the previous session; the card's "Resuming" field or the `resumeMode` setting can keep `claude --resume` (D129).
+- **Stop:** kills the agent's process and everything it started. The card goes to "Waiting on you", and **Try again** resumes where it stopped.
 - **Continue in the terminal:** copies `cd "<folder>"; claude --resume <session>`.
 - **Project:** the product or project the task is about. A card has at most one project, shown on its cover and filterable on the board. Projects are registered under Settings › Projects and labels, with a name, a color and an optional folder; the panel suggests the repositories of the workspace and their `apps/*` folders (monorepos), skipping worktrees. The run gets the project's name and folder in its prompt. On import, a session gets the project whose folder holds most of the files it edited. In the code, the API and the MCP the field is still called `app`.
+
+### The columns
+
+- **What a cover shows:** labels (hover for the name; a click shows the names on every card), the project, the agent the card runs in, the comment count, the tokens of its runs and the checklist. A long checklist shows the pending items and the last ones first, with "+N done items" where it skips. A card the agent delivered or asked about carries an orange dot until you open it.
+- **Attention:** the "Waiting on you" title turns yellow while it holds a card, even when a filter hides it.
+- **Filters and order:** search (`/`) plus project, label, repository, owner, due date and priority filters, kept across reloads. "Sort" orders every column by board order, entry into the column, creation, last update, priority or due date.
+- **Space:** empty columns hide (except "Not started" and "Ready for the agent") and come back while you drag a card; "Triage" and "Done" fold into a strip at the edge; the open columns share the width.
+- **On a phone:** one column per screen with snap scrolling, the card full screen, and a long press (250 ms) drags a card.
+
+### To-dos
+
+The **To-dos** tab in the header, with an orange count, lists only what needs a person: questions the agents asked, deliveries waiting for review and your own cards past their due date, ordered by priority and action (another order can be picked). It hides itself when there is nothing to do.
+
+### Links in card texts
+
+The description, comments, questions and deliveries turn references into links: a Jira key (`PROJ-123`, with `jiraBaseUrl` set), `owner/repo#123` and `repo#123` on GitHub, `PR #123`, another card (`#45`, `card #45`, `dexm://card/45`) and local paths, which open in VS Code (at the line, when there is one) or in the file explorer. A `#N` that reads as a pull request opens the pull request, not a card. The card's **Links** panel holds PRs, Jira keys, files and URLs the agent or you attached.
 
 ### Shortcuts
 
@@ -77,9 +111,19 @@ claude mcp add --scope user --transport http dexm http://127.0.0.1:4317/mcp
 | `/` | Search |
 | Arrows | Move between cards |
 | `Enter` | Open the card |
+| `?` | Open or close the help (the card flow, tips and every shortcut) |
 | `e` | Edit the description (card open) |
+| `d` | Show or hide the card details (card open) |
 | `a` | Approve (card open and in review) |
+| `Ctrl+Enter` | Send a comment, answer or changes |
 | `Esc` | Close |
+
+## Notifications, calendar, Slack and e-mail
+
+- **When a card needs you:** if the agent or the runner moves a card to "Waiting on you", "Waiting on others" or "In review", the Board plays a short chime (only one tab plays it; the header toggle turns it off), shows a toast with a link to the card (not for "Waiting on others") and, when the tab is in the background and you allowed it ("Enable notifications"), a desktop notification. Moves you make yourself are silent.
+- **Header:** the next calendar event and how long until it starts (highlighted in the last 10 minutes, a link to Google Calendar) and the next automation to run, with the time left.
+- **Foot of the board:** the meeting going on now, with **Join the meeting** and **Open in calendar**; the Slack conversations waiting for you (a DM or group whose last message is someone else's, or a mention in a channel you did not answer, an emoji of yours counting as an answer); and the unread e-mails of the inbox. The Slack and e-mail notices alternate in the same strip, with a button that opens Slack or Gmail (each e-mail line opens its thread), and **Dismiss** hides a source until something newer arrives.
+- **Where it comes from:** the claude.ai connectors (Google Calendar, Slack, Gmail) Claude Code already uses. Every `agendaRefreshMinutes`, `slackRefreshMinutes` and `mailRefreshMinutes` a short `claude -p` session with the `classificationModel` reads them, allowed to call only the read tools of that connector. Without the connector, nothing shows; 0 turns a reading off.
 
 ## The runner
 
@@ -97,14 +141,24 @@ claude -p --output-format stream-json --verbose [--max-turns N] [--model M] [--e
 - **Same setup as your editor:** with `workspaceDir` set, every run starts at the workspace root and loads the same `CLAUDE.md`, skills, project `settings.json` and memory. With no permission mode on the card, the one in your Claude Code `settings.json` applies.
 - **Where it works:** a card with a repository gets its own worktree next to the repo (`../<repo>-cb-<id>`), on branch `cb/<id>-<title>`, created from the base branch. The main branch is never touched. The worktree joins the session through `--add-dir`. A card with no repository works in the workspace (or in `~/.dexm/work/<id>/` when there is no `workspaceDir`).
 - **Transcript:** each run is stored in `~/.dexm/transcripts/<id>.jsonl` and shown on the card, with messages, collapsed tool calls and highlighted errors.
-- **No limits by default:** a run goes until the agent finishes, like an interactive session. A card can set its own maximum turns. "Pausar runner" in the header holds the whole queue.
+- **No limits by default:** a run goes until the agent finishes, like an interactive session. A card can set its own maximum turns. The pause button in the header ("Pause runner") holds the whole queue.
 - **Session name:** on the first run, Claude gives the task a short name (`card_rename`), which becomes the card title and the Claude Code session name. The original title and description stay on the card.
-- **Sound:** when the agent or the runner moves a card to "Waiting for you", "Waiting for a third party" or "In review", the Board plays a short chime. Moves you make yourself are silent. The header toggle turns it off for that browser; with several tabs open, only one plays.
 - **No automatic retry:** whatever fails comes back to you.
 - **Git remotes:** by default the agent neither pushes nor opens PRs (`prPolicy = "none"`). Settings can allow pushing the `cb/*` branch, or pushing and opening a draft PR, when the card asks for it. Force pushes and pushes to the branches in `protectedBranches` are always blocked, by the agent's rules and by a `pre-push` hook the Board sets for every run (through `core.hooksPath` in the run's environment) and in each card's worktree.
-- **Dangerous mode:** only with the "Perigoso: rodar sem permissões" checkbox ticked on the card, which asks for confirmation.
+- **Dangerous mode:** only with the "Dangerous: run without permissions" checkbox ticked on the card, which asks for confirmation.
+- **Plugins per run:** `runPlugins` (Settings), each project and each card take rules such as `-vercel -figma` or `+figma`; the last layer that names a plugin decides. Turning off the plugins a card does not need trims the skills and agents its session loads, and the tokens of every turn with them.
 
 Runs use the same Claude Code login you use interactively, so they draw on the same plan quota.
+
+### Plan usage and tokens
+
+- **Header:** while a run is going, a pill shows the runs in progress against the limit (a selector: `auto`, 0, 1, 2, 4, 8 or ∞) and a ticker with the 5-hour and the weekly windows of your Claude plan, as Claude Code reports them in its runs.
+- **Automatic concurrency** (`maxConcurrency = "auto"`, the default): the runner paces the runs so the 5-hour usage tracks the window, and only opens a run when what is left until the reset covers the runs in progress plus one more with slack. It never goes below one run at a time. Antigravity CLI has the same mode, fed by its Google quota; Codex, OpenRouter and Ollama have fixed limits.
+- **On each card:** a badge with the tokens of all its runs, in equivalent tokens: input × 1, cache writes × 1.25, cache reads × 0.1 and output × 5, the relative prices of the API, so a run that mostly rereads its cache is not counted as if it read everything anew. The weights are settings (`tokenWeight*`); the tooltip shows the four parts. The badge grows live while the card runs.
+- **On each run** (the card's activity): turns, equivalent tokens, model and effort, and how far the run moved the 5-hour and weekly windows ("5 hours +3 p.p."), marked when another run shared the window.
+- **At the limit:** an alternative agent can take over ([Alternative agent at the limit](#alternative-agent-at-the-limit)).
+
+The Board shows usage, never prices: runs use the plan's login.
 
 ### Antigravity CLI as the agent
 
@@ -155,14 +209,14 @@ With `agentFallback` on (Settings → Agents → General), a card whose agent is
 
 When a card's description is a list (with or without surrounding context), the first run starts by asking the agent whether the items are independent tasks or steps of a single task.
 
-- **Independent tasks:** the agent calls `card_split` and stops. The Board creates one card per task, already in "Ready for the agent", with that task's description, the shared context and the original card's settings (project, labels, priority, due date, repository, permissions, links). Each task has its own session and follows its own path. They run in parallel up to "Execuções simultâneas" (concurrent runs).
+- **Independent tasks:** the agent calls `card_split` and stops. The Board creates one card per task, already in "Ready for the agent", with that task's description, the shared context and the original card's settings (project, labels, priority, due date, repository, permissions, links). Each task has its own session and follows its own path. They run in parallel up to the concurrency limit ("Simultaneous Claude Code runs").
 - **A single task:** the agent goes on with the card as usual.
 
-The original card waits in "Waiting for a third party", with its tasks and their status on the cover, and moves to "Done" by itself when you approve the last one. To keep a card whole, say so in its description; to turn the question off for every card, untick "Dividir card com lista em tarefas" in Settings.
+The original card waits in "Waiting on others", with its tasks and their status on the cover, and moves to "Done" by itself when you approve the last one. To keep a card whole, say so in its description; to turn the question off for every card, untick "Split a card with a list into tasks" in Settings.
 
 ### Working on the Board itself
 
-With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review". This is meant for developing the Board with the Board; it is off by default.
+With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.
 
 ## Tracking
 
@@ -177,7 +231,7 @@ Each chart has a hover tooltip and a table with its numbers.
 
 ## Automations
 
-**Automations**, in the header menu (☰), holds recurring tasks. You describe one in plain words, such as "every Monday at 9am, list the open PRs that have been idle for 3 days" or "when an e-mail from Omar arrives, summarize it and turn the requests into a checklist". Claude Code (the `classificationModel`, with no tools) reads the text into a name, a trigger and an instruction. The list shows what it understood. To change an automation, rewrite its text.
+**Automations**, in the header menu (☰), holds recurring tasks. You describe one in plain words, such as "every Monday at 9am, list the open PRs that have been idle for 3 days" or "when an e-mail from a supplier arrives, summarize it and turn the requests into a checklist". Claude Code (the `classificationModel`, with no tools) reads the text into a name, a trigger and an instruction; if it does not answer, a simpler local reading of the text takes over and the Board says so. The list shows what it understood. To change an automation, rewrite its text. The agent can also create and edit automations through the MCP server.
 
 Each firing creates a card in "Ready for the agent" with the instruction as its description. The rest is the same as for any other card: the runner, the questions, the review.
 
@@ -185,9 +239,9 @@ Each firing creates a card in "Ready for the agent" with the instruction as its 
 | --- | --- |
 | Schedule | A 5-field cron in the Board's local time. While the previous card is still queued and has not started, the next turn is skipped. A turn missed while the Board was off fires once when it comes back. |
 | Watch | Every few minutes (15 by default, 5 at least), a short `claude -p` session looks for new items in a claude.ai connector: Gmail, Slack, Google Calendar, Google Drive, Jira or Notion. Each new item becomes a card, and an item already seen never comes back. The session may only call the read tools of those connectors, so an e-mail cannot make it send or delete anything. |
-| URL | `POST /api/automations/hook/<token>` from n8n, a script or a Slack workflow. The request body goes into the card. Off the local machine this needs `--insecure-lan` (the API has no authentication). |
+| URL | `POST /api/automations/hook/<token>` from n8n, a script or a Slack workflow. The request body goes into the card. The URL works without the session cookie (the token in it is the secret); off the local machine it needs `--insecure-lan`. |
 
-You can also turn each automation on and off, or run it now. An automation stays on the list after it runs until you delete it. Below the list, **Últimas execuções** shows the latest 50 runs: when, which automation, why (schedule, by hand, URL, watch), how it ended (card created, skipped, failed, nothing new) and the card with its current list. A watch that keeps finding nothing updates one line with a count.
+You can also turn each automation on and off, or run it now. An automation stays on the list after it runs until you delete it. Next to the list, **Latest runs** shows the latest 50 runs: when, which automation, why (schedule, by hand, URL, watch), how it ended (card created, skipped, failed, nothing new) and the card with its current list. **Hide done**, ticked by default, leaves out the runs whose card is already in "Done". A watch that keeps finding nothing updates one line with a count. The header shows the next automation to run and how long until it does; a click opens the list.
 
 ## MCP server
 
@@ -200,15 +254,15 @@ You can also turn each automation on and off, or run it now. An automation stays
 | `card_rename` | Give the task the session name (keeps the original request) |
 | `card_move` | Change list; never to "Done" |
 | `card_comment` | Progress comment |
-| `card_checklist_add`, `card_checklist_check`, `card_checklist_update` | Checklist (o `update` troca o texto de um item pelo id ou pelo texto atual) |
+| `card_checklist_add`, `card_checklist_check`, `card_checklist_update` | Checklist: add items, tick them, change an item's text (by id or by its current text) |
 | `card_link` | Attach a PR, Jira key, file or URL |
-| `card_ask_user` | Question: card goes to "Waiting for you" |
-| `card_wait_third_party` | Card goes to "Waiting for a third party" |
+| `card_ask_user` | Question: card goes to "Waiting on you" |
+| `card_wait_third_party` | Card goes to "Waiting on others" |
 | `card_submit_for_review` | Delivery: card goes to "In review" |
 | `card_split` | Split the card into independent tasks, each a queued card |
 | `automation_list`, `automation_create`, `automation_update` | Recurring tasks: the agent reads the request itself and passes the trigger and the instruction |
 
-The rules are enforced by the server, not only by the UI: the MCP refuses to move a card to "Done". The agent can queue cards, even from inside a run, but not the card it is running nor a card you own. `card_split` only splits the card of its own run, once.
+The rules are enforced by the server, not only by the UI: the MCP refuses to move a card to "Done", and nobody but the runner moves a card while a run of it is going (a question or a delivery takes effect when the run ends). The agent can create and queue cards, even from inside a run, and comment on, link or update any card; it cannot change a card's owner or turn on the dangerous mode. `card_split` only splits the card of its own run, once. A repository path set from inside a run must be in the workspace or in a project folder.
 
 There are two transports: HTTP at `http://127.0.0.1:4317/mcp`, which the runner uses, and stdio (`dexm mcp`), which forwards to HTTP. The server is named `dexm`, so its tools reach Claude Code as `mcp__dexm__card_*`.
 
@@ -233,7 +287,7 @@ In Triage you accept, adjust or ignore suggestions, one by one or in bulk by min
 
 A Board installed with `git clone` keeps itself up to date: every new commit on the branch it was cloned from (`origin/main`) counts as a new version. The Board checks 30 seconds after it starts and every 6 hours.
 
-- **Notify** (default): a strip at the foot of the window shows how many changes are new, with **Novidades** (the commits), **Atualizar** and **Depois** (hide until the next version).
+- **Notify** (default): a strip at the foot of the window shows how many changes are new, with **What's new** (the commits), **Update** and **Later** (hide until the next version).
 - **Automatic**: the update starts on its own as soon as a check finds a new version.
 - **Off**: the Board never checks.
 
@@ -241,7 +295,7 @@ Updating takes the same path as a publication of the Board's own cards: the new 
 
 Changes you made to your own Board stay: when your branch has commits the remote does not, the update merges the two and runs the tests first. A conflict stops the update and names the files.
 
-Settings › Workspace e Git has the mode, the branch to follow and a **Verificar agora** button. The update is off only in the Board that generates the public copy: its `mirrorRepoPath` checkout is another repository whose `origin` is the remote it would update from.
+Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The update is off only in the Board that generates the public copy: its `mirrorRepoPath` checkout is another repository whose `origin` is the remote it would update from.
 
 When a check cannot reach the remote (no network, DNS, proxy, credentials), the panel says why and the Board checks again in 15 minutes.
 
@@ -250,10 +304,10 @@ When a check cannot reach the remote (no network, DNS, proxy, credentials), the 
 **Automatic** runs code from the remote with nobody watching, so it only applies a version when every new commit can be trusted. A commit is trusted when it has one of these:
 
 - a good signature from a key this machine trusts (`git log --format=%G?` prints `G`);
-- an author e-mail listed in **Autores aceitos na atualização automática** (`selfUpdateAuthors`). This is weaker, because an author e-mail can be forged;
+- an author e-mail listed in **Authors trusted by the automatic update** (`selfUpdateAuthors`). This is weaker, because an author e-mail can be forged;
 - two parents and exactly the tree git produces by merging them, as GitHub's "Create a merge commit" does. A merge like that brings no code of its own, and its parents are checked like any other commit.
 
-If one commit fails, that version behaves as in **Notify**: the strip says the automatic update is waiting, the panel names the commit, and **Atualizar** applies it once you have looked.
+If one commit fails, that version behaves as in **Notify**: the strip says the automatic update is waiting, the panel names the commit, and **Update** applies it once you have looked.
 
 **On each machine that runs the Board in Automatic**, trust the maintainer's SSH signing key once (PowerShell):
 
@@ -266,7 +320,7 @@ git -C <Board folder> fetch origin
 git -C <Board folder> log --no-merges -1 --format=%G? origin/main   # G = trusted
 ```
 
-Then pick **Automática** in Settings › Workspace e Git.
+Then pick **Automatic** in Settings › Workspace and Git.
 
 **On the maintainer's machine** (the Board that generates the public copy), sign the commits it pushes:
 
@@ -278,7 +332,7 @@ git -C <mirrorRepoPath> config commit.gpgsign true
 gh ssh-key add "$HOME\.ssh\dexm_signing.pub" --type signing --title "dexm signing"
 ```
 
-The Board signs each public commit when that checkout has `commit.gpgsign`. The key has no passphrase because the Board pushes on its own; keep it on that machine only. Publishing it as a signing key on GitHub gives the commits the Verified badge and lets other machines fetch it with the command above. Only the commits an install does not have yet are checked. An install that is behind on commits pushed before the key existed waits for one **Atualizar**; after that, Automatic runs on its own. GitHub must merge the PRs with a merge commit: a squash or rebase merge makes a new commit that only GitHub signs, and Automatic waits for it.
+The Board signs each public commit when that checkout has `commit.gpgsign`. The key has no passphrase because the Board pushes on its own; keep it on that machine only. Publishing it as a signing key on GitHub gives the commits the Verified badge and lets other machines fetch it with the command above. Only the commits an install does not have yet are checked. An install that is behind on commits pushed before the key existed waits for one **Update**; after that, Automatic runs on its own. GitHub must merge the PRs with a merge commit: a squash or rebase merge makes a new commit that only GitHub signs, and Automatic waits for it.
 
 ## Configuration
 
@@ -301,13 +355,14 @@ Stored in `~/.dexm/config.json` and editable in Settings.
 | `antigravityBin` | `agy` | Antigravity CLI executable |
 | `antigravityModel` | empty | Model of Antigravity runs when the card does not choose; empty = Antigravity CLI's default (`agy models` lists them) |
 | `antigravityEffort` | empty | Effort of Antigravity runs when the card does not choose: `low`, `medium` or `high`, swapped into the `-low/-medium/-high` suffix of the model id; empty = the model's own suffix |
+| `antigravityConcurrency` | `"auto"` | Concurrent Antigravity CLI runs: `"auto"` (paced by the Google quota), 0 to 20 or `"unlimited"` |
 | `codexBin` | `codex` | Codex CLI executable |
 | `codexModel` | empty | Model of Codex runs when the card does not choose; empty = Codex CLI's default |
 | `codexEffort` | `high` | Effort of Codex runs (`model_reasoning_effort`) when the card does not choose: `low`, `medium`, `high` or `xhigh`; empty = Codex CLI's default |
 | `codexNetworkAccess` | `true` | Whether Codex commands reach the network inside its `workspace-write` sandbox |
 | `codexConcurrency` | 2 | Concurrent Codex CLI runs, apart from the other agents: 0 to 20 or `"unlimited"` |
 | `heartbeatSeconds` | 30 | Runner interval |
-| `maxConcurrency` | `"auto"` | Concurrent runs: `"auto"` (paces runs so the 5-hour usage tracks the window, and only opens a run when what is left until the reset pays for the runs in progress plus one more with slack) or 1 to 20 |
+| `maxConcurrency` | `"auto"` | Concurrent Claude Code runs: `"auto"` (paces runs so the 5-hour usage tracks the window, and only opens a run when what is left until the reset pays for the runs in progress plus one more with slack), 0 (the queue stands still) to 20, or `"unlimited"` |
 | `resumeMode` | `"handoff"` | How an adjustment, comment or requeue takes a delivered card back: `"handoff"` = new session with a handoff package, `"resume"` = the previous session (`--resume`). A reply and a retry always resume. A card can choose its own |
 | `autoSplit` | `true` | On a card's first run, the agent decides whether a list description becomes separate tasks |
 | `runTimeoutMinutes` | 0 | Maximum run time; 0 = no limit |
@@ -319,11 +374,15 @@ Stored in `~/.dexm/config.json` and editable in Settings.
 | `prPolicy` | `none` | `none`, `push_branch` or `open_pr` |
 | `protectedBranches` | `main, master, production, preproduction*` | Branches no run ever pushes to; comma-separated, a trailing `*` matches any suffix |
 | `jiraBaseUrl` | empty | Jira site (e.g. `https://acme.atlassian.net`); a Jira link holding an issue key opens there, and a key written in a card text becomes a link |
-| `jiraProjectKeys` | empty | Jira project keys that become links in card texts (e.g. `PROD, STAYS2`); empty = any `ABC-123` key |
+| `jiraProjectKeys` | empty | Jira project keys that become links in card texts (e.g. `PROJ, OPS`); empty = any `ABC-123` key |
 | `defaultModel` | `claude-opus-5-5` | Model of runs (`--model`) when the card does not choose; empty = Claude Code's default |
 | `defaultEffort` | `high` | Effort of Claude Code runs (`--effort`) when the card does not choose; empty = Claude Code's default |
-| `classificationModel` | `haiku` | Model used by the import and by the agenda reading |
-| `agendaRefreshMinutes` | 30 | Interval of the agenda reading shown in the header; 0 = off |
+| `runPlugins` | empty | Plugin rules of every Claude Code run, such as `-vercel -figma`; a project and a card add their own on top; empty = your `settings.json` decides |
+| `tokenWeightInput`, `tokenWeightCacheWrite`, `tokenWeightCacheRead`, `tokenWeightOutput` | 1, 1.25, 0.1, 5 | Weights of the equivalent tokens on cards and runs (see "Plan usage and tokens") |
+| `classificationModel` | `haiku` | Model used by the import, the automations and the calendar, Slack and e-mail readings |
+| `agendaRefreshMinutes` | 30 | Interval of the calendar reading (header chip and the meeting going on now); 0 = off |
+| `slackRefreshMinutes` | 15 | Interval of the reading of the Slack conversations waiting for you; 0 = off |
+| `mailRefreshMinutes` | 15 | Interval of the reading of the unread e-mails of the inbox; 0 = off |
 | `transcriptRetentionDays` | 90 | Retention of the Board's transcripts |
 | `userProfile` | empty | A line about you that goes into every run's prompt (language, tone, conventions) |
 | `runnerEntrypoint` | `claude-vscode` | `CLAUDE_CODE_ENTRYPOINT` of every run, so headless runs get the same tools as an editor session; empty = inherit the Board's own |
@@ -331,13 +390,16 @@ Stored in `~/.dexm/config.json` and editable in Settings.
 | `publishBranch` | `main` | Branch of the Board's repository that receives those cards |
 | `selfUpdate` | `notify` | Update from the remote the Board was cloned from: `off`, `notify` (strip with a button) or `auto` (see "Updates") |
 | `selfUpdateSource` | empty | Remote branch to follow, as `remote/branch`; empty = the branch the checkout tracks |
+| `selfUpdateAuthors` | empty | Author e-mails, comma-separated, whose commits **Automatic** applies without a signature (see "Automatic updates need signed commits") |
 
 The Board's folder is `~/.dexm`; `DEXM_HOME` changes it.
 
 ## Security
 
 - The Board listens only on `127.0.0.1` and refuses any other host (`0.0.0.0`, a LAN address) unless started with `--insecure-lan`, which prints a warning on every start; the old `--allow-remote` still works as an alias. `dexm doctor` warns when `host` is not loopback. Requests whose `Host` header is not local get a 403, which blocks DNS rebinding.
-- There is no login: any process on your machine can call the API.
+- There is no account, but the REST API needs a session cookie (`dexm_session`, `HttpOnly`, `SameSite=Strict`). Each `dexm start` draws a new secret that lives only in the server's memory, and the browser gets it with the page, on a top-level navigation; a `curl`, a `fetch` or an iframe get the page without it. Without the cookie, every `/api/*` call answers 401, so a run cannot approve its own card or change the settings through the API. A tab left open reloads itself after a restart. The hooks, the automation URL, `/health` and the MCP server stay open: the MCP applies its own rules. The cookie keeps away the agents and scripts that call the API without a browser; a process that forges the browser headers still gets it, so it is not isolation between users of the same machine.
+- Writes coming from another site get a 403 (`Origin` and `Sec-Fetch-Site` are checked), and a POST without a JSON body gets a 415, so a page open in your browser cannot drive the Board. Scripts send `-H "Content-Type: application/json" --data "{}"`.
+- Opened from another machine (with `--insecure-lan`, for example over Tailscale), the page gets the session the same way; on the network the session protects from the local runs, not from whoever reaches the port.
 - Transcripts may contain sensitive data. They live in `~/.dexm/transcripts` and are deleted after `transcriptRetentionDays`.
 - The push rules are best effort: they block the common `git push` forms (also behind `git -C`, `git -c`, `sh -c`, and `gh pr merge` or `gh api` writes that merge or move a branch), not every way a shell could reach a remote. Every run also gets a `pre-push` hook through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` in its environment, with or without a worktree (the repository's own hooks still run), which checks what the push actually sends. `git push --no-verify` and `git -c core.hooksPath=…` skip it, and the agent rules refuse those forms. Neither lock is the real one: protect `main` and the other release branches on GitHub (required PR, no force push, no bypass for admins) and give the agents a credential without push to them.
 
@@ -367,6 +429,8 @@ npm run dev:ui    # Vite on http://127.0.0.1:5317, proxying the API on 4317 (ope
 ```
 
 The runner tests use `test/fake-claude.mjs`, which accepts the same arguments as Claude Code, emits `stream-json` and calls the real MCP, without spending tokens. History fixtures live in `test/fixtures/claude-home` and are generated by `node test/fixtures/make-fixtures.mjs`.
+
+`docs/demo.gif` was recorded the same way: a throwaway Board (its own `DEXM_HOME` and port) seeded with artificial cards and 30 days of history, a stand-in agent with paced scenarios as `claudeBin`, and headless Chrome capturing the screen. The calendar, Slack and e-mail notices in it are injected into the board payload, since that Board has no connectors.
 
 ## License
 

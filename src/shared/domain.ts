@@ -115,8 +115,10 @@ export const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
   timeout: 'tempo esgotado',
 };
 
-export type PermissionMode = 'acceptEdits' | 'auto' | 'manual' | 'dontAsk' | 'plan' | 'bypassPermissions';
-export const PERMISSION_MODES: PermissionMode[] = ['acceptEdits', 'auto', 'manual', 'dontAsk', 'plan', 'bypassPermissions'];
+/** Shared card modes have the same intent across runners; legacy Claude values remain readable. */
+export type PermissionMode = 'plan' | 'workspace-write' | 'acceptEdits' | 'auto' | 'manual' | 'dontAsk' | 'bypassPermissions';
+/** Modes offered on cards, limited to levels all agents can represent. */
+export const PERMISSION_MODES: PermissionMode[] = ['plan', 'workspace-write'];
 
 /** Highest fixed number of runs config.json accepts (the presets stop at 8; "unlimited" has no ceiling). */
 export const MAX_CONCURRENCY = 20;

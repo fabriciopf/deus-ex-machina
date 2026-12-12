@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { UsageSnapshot } from '../shared/domain';
 import { AgentMark } from './AgentIcon';
+import { tickerTrack, useTicker } from './ticker';
 import { USAGE_TICK_MS, usageRows, usageRowsNeedMark, usageTitle, type UsageAgents, type UsageRow } from './usage-rows';
-
-function reducedMotion(): boolean {
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-}
 
 function Row({ row, mark }: { row: UsageRow; mark: boolean }) {
   return (
@@ -37,8 +30,6 @@ function Row({ row, mark }: { row: UsageRow; mark: boolean }) {
  */
 export function UsageChip({ usage, agents }: { usage: UsageSnapshot | null; agents?: UsageAgents | null }) {
   const [now, setNow] = useState(() => Date.now());
-  const [tick, setTick] = useState({ step: 0, animate: false });
-  const [held, setHeld] = useState(false);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(t);
@@ -47,36 +38,22 @@ export function UsageChip({ usage, agents }: { usage: UsageSnapshot | null; agen
   const rows = usageRows(usage, now, agents);
   const n = rows.length;
   const mark = usageRowsNeedMark(rows);
-  const signature = rows.map((r) => r.key).join('|');
-  useEffect(() => setTick({ step: 0, animate: false }), [signature]);
-  useEffect(() => {
-    if (n < 2 || held) return;
-    const t = window.setInterval(() => {
-      // Without motion, step straight to the next line. With motion, the last step lands on a copy of the
-      // first line (below the others) and snaps back to the top when the scroll ends, so it always goes up.
-      if (reducedMotion()) setTick((s) => ({ step: (s.step + 1) % n, animate: false }));
-      // A hidden tab may skip the transitionend that snaps back: start over from the top.
-      else setTick((s) => (s.step >= n ? { step: 0, animate: false } : { step: s.step + 1, animate: true }));
-    }, USAGE_TICK_MS);
-    return () => window.clearInterval(t);
-  }, [n, held]);
-
-  const track = n > 1 ? [...rows, rows[0]] : rows;
-  const step = Math.min(tick.step, track.length - 1);
+  // The ticker itself is shared with the Slack/e-mail notice at the foot (D146).
+  const tick = useTicker(n, rows.map((r) => r.key).join('|'), USAGE_TICK_MS);
+  const track = tickerTrack(rows);
+  const step = tick.step;
   return (
     <span
       className="usage-part"
       title={usageTitle(usage, now, agents)}
-      onMouseEnter={() => setHeld(true)}
-      onMouseLeave={() => setHeld(false)}
+      onMouseEnter={() => tick.hold(true)}
+      onMouseLeave={() => tick.hold(false)}
     >
       <span className="usage-viewport">
         <span
           className={'usage-track' + (tick.animate ? ' animate' : '')}
           style={{ transform: `translateY(-${step * 1.5}em)` }}
-          onTransitionEnd={() => {
-            if (tick.step >= n) setTick({ step: 0, animate: false });
-          }}
+          onTransitionEnd={tick.onTransitionEnd}
         >
           {track.map((r, i) => (
             <span key={r.key + '-' + i} className="usage-slot" aria-hidden={n > 1 && i === n ? true : undefined}>

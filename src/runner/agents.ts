@@ -372,7 +372,10 @@ function claudeLaunch(input: LaunchInput, agent: 'claude' | GatewayAgentId = 'cl
   if (card.dangerousAllowed) args.push('--dangerously-skip-permissions');
   else {
     // No mode on the card or in the Board config: Claude Code uses the user's own settings.json, as in VS Code.
-    const mode = card.permissionMode || config.defaultPermissionMode || null;
+    // Card modes use shared semantics. Translate workspace-write to Claude's equivalent;
+    // older cards with Claude-specific values continue to pass through unchanged.
+    const selectedMode = card.permissionMode || config.defaultPermissionMode || null;
+    const mode = selectedMode === 'workspace-write' ? 'acceptEdits' : selectedMode;
     if (mode) args.push('--permission-mode', mode);
   }
   for (const dir of input.addDirs) args.push('--add-dir', dir);

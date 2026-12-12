@@ -6,7 +6,7 @@ import { ActionButton, ActionGroup, useBusy } from './ActionButton';
 import { ApiError, api, fmtDate, useServerEvents, type CardDetailResponse } from './api';
 import { latestDelivery } from './delivery';
 import { statusLabel, statusShortLabel, t } from './i18n';
-import { renderMarkdown, setCardLinks, setLinkContext } from './markdown';
+import { linkTarget, renderMarkdown, setCardLinks, setLinkContext } from './markdown';
 import { useImagePaste } from './paste-image';
 import { Timeline } from './Timeline';
 
@@ -57,12 +57,16 @@ const linkKinds = (): { value: LinkKind; label: string }[] => [
   { value: 'url', label: 'URL' },
 ];
 
-function linkHref(kind: LinkKind, value: string, jiraBaseUrl?: string): string | undefined {
-  if (/^https?:\/\//.test(value)) return value;
-  if (kind === 'jira' && jiraBaseUrl && /^[A-Z][A-Z0-9]+-\d+$/.test(value)) return `${jiraBaseUrl.replace(/\/+$/, '')}/browse/${value}`;
-  // A "file" link opens through the server, like a path in the texts (card #309).
-  if (kind === 'file' || /^file:\/\//i.test(value)) return '#';
-  return undefined;
+/**
+ * Anchor attributes of a link of the Links field (card #449): a path opens through the server and a
+ * card opens here, both through onTextLink, like the links of the texts (card #309).
+ */
+function linkAnchor(kind: LinkKind, value: string): Record<string, string> | null {
+  const target = linkTarget(kind, value);
+  if (!target) return null;
+  if (target.cardId) return { href: '#', 'data-card-id': String(target.cardId) };
+  if (target.path) return { href: '#', 'data-local-path': target.path, title: target.path };
+  return { href: target.href!, target: '_blank', rel: 'noreferrer' };
 }
 
 export function CardModal({ cardId, apps, labels, repositories = [], onClose, onOpenCard, notify, move, onLeftColumn, settleMs = 0 }: Props) {
@@ -129,11 +133,18 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
       .catch((err) => notify(err instanceof ApiError ? err.message : String(err), true));
   };
 
+  // A ref, not a dependency of load: the Board hands a new array on every refresh (card #449).
+  const repositoriesRef = useRef(repositories);
+  repositoriesRef.current = repositories;
+
   const load = useCallback(async () => {
     try {
       const d = await api.get<CardDetailResponse>(`/api/cards/${cardId}`);
       // Before the state change: a #N that matches one of the card's PR links opens the PR (card #309).
-      setCardLinks(d.card.links.map((l) => l.value));
+      setCardLinks(
+        d.card.links.map((l) => l.value),
+        (d.card.repositoryIds ?? []).map((id) => repositoriesRef.current.find((r) => r.id === id)?.name ?? '').filter(Boolean),
+      );
       setDetail(d);
       setTitle(d.card.title);
       if (!editingDesc) setDesc(d.card.descriptionMd);
@@ -880,9 +891,12 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   onChange={(e) => void patch({ permissionMode: e.target.value || null })}
                 >
                   <option value="">{t('card.fromSettings')}</option>
-                  {PERMISSION_MODES.filter((m) => m !== 'bypassPermissions').map((m) => (
+                  {card.permissionMode && !PERMISSION_MODES.includes(card.permissionMode) && (
+                    <option value={card.permissionMode}>{card.permissionMode}</option>
+                  )}
+                  {PERMISSION_MODES.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {t(m === 'plan' ? 'card.permissionPlan' : 'card.permissionWorkspaceWrite')}
                     </option>
                   ))}
                 </select>
@@ -1034,18 +1048,12 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
               <div className="field">
                 <label>{t('card.links')}</label>
                 {card.links.map((l, i) => {
-                  const href = linkHref(l.kind, l.value, defaults.jiraBaseUrl);
+                  const anchor = linkAnchor(l.kind, l.value);
                   return (
                     <div key={i} className="small" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                       <span className="pill">{l.kind}</span>
-                      {href ? (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ overflowWrap: 'anywhere' }}
-                          {...(href === '#' ? { 'data-local-path': l.value, title: l.value } : {})}
-                        >
+                      {anchor ? (
+                        <a style={{ overflowWrap: 'anywhere' }} {...anchor}>
                           {l.title || l.value}
                         </a>
                       ) : (

@@ -2365,7 +2365,7 @@ html[data-busy] body::before {
   white-space: nowrap;
 }
 
-/* Plugin rules of the project's runs (D128): short, like "+ignite". */
+/* Plugin rules of the project's runs (D128): short, like "+toolkit". */
 .app-row .app-plugins {
   flex: 0 1 160px;
   min-width: 0;

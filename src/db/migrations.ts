@@ -262,7 +262,7 @@ WHERE cards.id = ranked.id;
   },
   {
     // Repositories a card is about (D70), many per card. Not the card's working folder (repo_path): a
-    // tag the user picks from a list managed in the settings, seeded with the three repos of the squad.
+    // tag the user picks from a list managed in the settings. A new board starts with none.
     version: 11,
     sql: `
 CREATE TABLE repositories (
@@ -274,7 +274,6 @@ CREATE TABLE card_repositories (
   repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
   PRIMARY KEY (card_id, repository_id)
 );
-INSERT INTO repositories (name) VALUES ('hdb'), ('ignite'), ('sms');
 `,
   },
   {
@@ -381,7 +380,7 @@ ALTER TABLE executions ADD COLUMN usage_shared INTEGER;
 `,
   },
   {
-    // Plugins of the runs per project and per card (D128): rules like `-vercel +ignite` over the
+    // Plugins of the runs per project and per card (D128): rules like `-vercel +toolkit` over the
     // settings' runPlugins. '' on a project and null on a card change nothing.
     version: 19,
     sql: `

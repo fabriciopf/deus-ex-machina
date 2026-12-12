@@ -422,7 +422,7 @@ export interface App {
   color: string;
   description: string;
   archived: boolean;
-  /** Plugin rules of the runs of this project's cards (D128), e.g. `+ignite`; '' = the settings decide. */
+  /** Plugin rules of the runs of this project's cards (D128), e.g. `+toolkit`; '' = the settings decide. */
   plugins: string;
 }
 
@@ -439,7 +439,7 @@ export interface Label {
   color: string;
 }
 
-/** A repository a card is about (e.g. hdb, ignite, sms); a card can have several (D70). */
+/** A repository a card is about (e.g. api, web, mobile); a card can have several (D70). */
 export interface Repository {
   id: number;
   name: string;

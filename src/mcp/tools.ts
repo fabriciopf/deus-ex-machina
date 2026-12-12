@@ -211,7 +211,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         status: z.union([statusEnum, z.array(statusEnum)]).optional().describe(`Status: ${STATUSES.join(', ')}`),
         app: z.string().optional().describe('Nome do projeto (ex.: "NFS-e") ou nome da pasta dele'),
         label: z.string().optional().describe('Nome da label'),
-        repository: z.string().optional().describe('Nome de um repositório cadastrado (ex.: hdb, ignite, sms)'),
+        repository: z.string().optional().describe('Nome de um repositório cadastrado (ex.: api, web, mobile)'),
         owner: z.enum(['user', 'claude']).optional(),
         text: z.string().optional().describe('Busca no título e na descrição'),
         includeArchived: z.boolean().optional(),
@@ -281,7 +281,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         repositories: z
           .array(z.string())
           .optional()
-          .describe('Repositórios a que o card se refere, um ou vários, entre os cadastrados (hdb, ignite, sms de início). Não é a pasta de trabalho (repoPath)'),
+          .describe('Repositórios a que o card se refere, um ou vários, entre os cadastrados. Não é a pasta de trabalho (repoPath)'),
         owner: z
           .enum(['user', 'claude'])
           .optional()
@@ -340,7 +340,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         repositories: z
           .array(z.string())
           .optional()
-          .describe('Substitui a lista de repositórios relacionados (nomes cadastrados, ex.: ["hdb", "sms"]); [] limpa'),
+          .describe('Substitui a lista de repositórios relacionados (nomes cadastrados, ex.: ["api", "mobile"]); [] limpa'),
         labels: z
           .array(z.string())
           .optional()

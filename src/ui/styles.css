@@ -1240,6 +1240,41 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* The card's own form to create a label and recolour the existing ones (card #53). */
+.label-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.label-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.label-colors input[type='color'],
+.label-new input[type='color'] {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.label-new {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.label-new .input {
+  flex: 1;
+  min-width: 0;
+}
+
 .card-title {
   word-break: break-word;
 }
@@ -2365,7 +2400,7 @@ html[data-busy] body::before {
   white-space: nowrap;
 }
 
-/* Plugin rules of the project's runs (D128): short, like "+ignite". */
+/* Plugin rules of the project's runs (D128): short, like "+toolkit". */
 .app-row .app-plugins {
   flex: 0 1 160px;
   min-width: 0;

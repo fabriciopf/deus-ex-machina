@@ -12,9 +12,15 @@ import path from 'node:path';
 
 const created: string[] = [];
 
-/** A fresh folder under the system temp, removed when the current test file ends. */
+/**
+ * A fresh folder under the system temp, removed when the current test file ends.
+ *
+ * The path is the resolved one: on macOS the system temp is `/var/folders/...`, a link to
+ * `/private/var/folders/...`, and git answers with the resolved form (`rev-parse --show-toplevel`),
+ * so a worktree path built by the Board never equalled one a test built from `os.tmpdir()`.
+ */
 export function tempDir(prefix = 'cb-test-'): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   created.push(dir);
   return dir;
 }

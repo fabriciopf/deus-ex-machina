@@ -11,12 +11,19 @@ import path from 'node:path';
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 /**
+ * The project label: "|unit|" (also padded, "| unit |") or, when vitest colors its output, a badge
+ * with no bars (" unit " on a colored background, which is "unit" once the colors are stripped).
+ * The Board restarted by a detached process has no TERM, so vitest colors the output and every line
+ * carried the badge: the step stayed at 0% and no failed file was found.
+ */
+const LABEL = String.raw`(?:\|\s*[^|\s]+\s*\|\s+|[\w-]+\s+)?`;
+/**
  * A finished-file line: a result mark, an optional vitest project label, then the file path
  * ("✓ test/a.test.ts", "❯ |unit| test/b.test.ts", "× test/c.test.ts"). Since vitest.config.ts split the
  * suite into the `unit` and `integration` projects (card #228), every line carries the label; the old
  * pattern did not expect it and the step stayed at 0% for the whole run (card #321).
  */
-const RESULT_LINE = /(?:^|\s)[✓✔×✗❯↓]\s+(?:\|\s*[^|\s]+\s*\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
+const RESULT_LINE = new RegExp(String.raw`(?:^|\s)[✓✔×✗❯↓]\s+${LABEL}(\S+\.test\.[cm]?[jt]sx?)\b`);
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;]*m/g;
 
@@ -69,7 +76,7 @@ export function testProgress(total: number, onPercent: (percent: number, done: n
 }
 
 /** A failed test ("FAIL  |integration| test/a.test.ts > suite > case") or a failed file ("× test/a.test.ts"). */
-const FAILED_LINE = /(?:^|\s)(?:FAIL|[×✗])\s+(?:\|[^|\s]+\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
+const FAILED_LINE = new RegExp(String.raw`(?:^|\s)(?:FAIL|[×✗])\s+${LABEL}(\S+\.test\.[cm]?[jt]sx?)\b`);
 /** An unhandled error vitest attributes to a file: it fails the run with every test green. */
 const ORIGIN_LINE = /originated in "(\S+\.test\.[cm]?[jt]sx?)" test file/;
 

@@ -47,6 +47,15 @@ describe('test progress of a publication (card #213)', () => {
     expect(seen).toEqual([[50, 1], [100, 2]]);
   });
 
+  it('reads the colored project badge vitest prints without TERM (Board restarted detached)', () => {
+    const seen: [number, number][] = [];
+    const feed = testProgress(2, (p, d) => seen.push([p, d]));
+    // Captured from vitest 5.1 run with no TERM: the label is a badge, without the bars.
+    feed(' \u001b[32m✓\u001b[39m \u001b[30m\u001b[42m unit \u001b[49m\u001b[39m test/a.test.ts\u001b[2m > \u001b[22mx\u001b[32m 4\u001b[2mms\u001b[22m\u001b[39m\n');
+    feed(' \u001b[31m✗\u001b[39m \u001b[30m\u001b[46m integration \u001b[49m\u001b[39m test/b.test.ts\u001b[2m > \u001b[22mx\n');
+    expect(seen).toEqual([[50, 1], [100, 2]]);
+  });
+
   it('never passes 100% and stays quiet without a total', () => {
     const seen: number[] = [];
     const feed = testProgress(1, (p) => seen.push(p));
@@ -101,6 +110,11 @@ describe('files a failed run names (card #342)', () => {
       'This error originated in "test/shutdown.test.ts" test file. It does not mean',
     ].join('\n');
     expect(failedTestFiles(out)).toEqual(['test/board.test.ts', 'test/self-update.test.ts', 'test/shutdown.test.ts']);
+  });
+
+  it('finds failed files behind the colored project badge', () => {
+    const out = '\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[46m integration \u001b[49m\u001b[39m test/runner.test.ts\u001b[2m > \u001b[22mx\n';
+    expect(failedTestFiles(out)).toEqual(['test/runner.test.ts']);
   });
 
   it('returns null when the output names no file, so the caller repeats everything', () => {

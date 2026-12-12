@@ -128,7 +128,9 @@ describe('runner with the fake claude', () => {
     expect(call.args).toContain('Bash(git push *)');
     expect(call.args).not.toContain('--dangerously-skip-permissions');
     expect(call.prompt).toMatch(/Execute o card #\d+/);
-    expect(call.cwd).toBe(path.join(ctx.home, 'work', String(card.id)));
+    expect(fs.realpathSync.native(call.cwd)).toBe(
+      fs.realpathSync.native(path.join(ctx.home, 'work', String(card.id))),
+    );
   });
 
   it('(b) card_ask_user parks the card; replying resumes the same session', async () => {
@@ -320,7 +322,9 @@ describe('runner with the fake claude', () => {
     await runOnce();
     const c = ctx.service.getCard(card.id);
     expect(c.branch).toBe(`cb/${card.id}-ajustar-regua-de-preco`);
-    expect(c.worktreePath).toBe(path.join(parent, `meu-repo-cb-${card.id}`));
+    expect(fs.realpathSync.native(c.worktreePath!)).toBe(
+      fs.realpathSync.native(path.join(parent, `meu-repo-cb-${card.id}`)),
+    );
     expect(fs.existsSync(path.join(c.worktreePath!, 'a.txt'))).toBe(true);
     expect(path.resolve(calls().at(-1)!.cwd)).toBe(path.resolve(c.worktreePath!));
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim()).toBe('main');

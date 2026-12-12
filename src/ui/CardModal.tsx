@@ -78,6 +78,9 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [detail, setDetail] = useState<CardDetailResponse | null>(null);
   const [editingDesc, setEditingDesc] = useState(false);
+  // Labels are created and recoloured right here, without the settings screen (card #53).
+  const [labelForm, setLabelForm] = useState(false);
+  const [newLabel, setNewLabel] = useState({ name: '', color: '#64748b' });
   const [desc, setDesc] = useState('');
   const [title, setTitle] = useState('');
   const [comment, setComment] = useState('');
@@ -809,7 +812,58 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    className="btn link small"
+                    aria-expanded={labelForm}
+                    aria-label={t('card.labels.addAria')}
+                    title={t('card.labels.addAria')}
+                    onClick={() => setLabelForm((v) => !v)}
+                  >
+                    {labelForm ? t('card.labels.done') : t('card.labels.add')}
+                  </button>
                 </div>
+                {labelForm && (
+                  <div className="label-form">
+                    {labels.length > 0 && (
+                      <div className="label-colors">
+                        {labels.map((l) => (
+                          <LabelColor key={l.id} label={l} onSave={(color) => run(() => api.patch(`/api/labels/${l.id}`, { color }))} />
+                        ))}
+                      </div>
+                    )}
+                    <form
+                      className="label-new"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const name = newLabel.name.trim();
+                        if (!name) return;
+                        void track('label-create', () =>
+                          run(async () => {
+                            const created = await api.post<Label>('/api/labels', { name, color: newLabel.color });
+                            await api.put(`/api/cards/${cardId}/labels`, { labelIds: [...card.labelIds, created.id] });
+                          }).then((ok) => ok && setNewLabel({ name: '', color: newLabel.color })),
+                        );
+                      }}
+                    >
+                      <input
+                        type="color"
+                        value={newLabel.color}
+                        aria-label={t('card.labels.newColor')}
+                        onChange={(e) => setNewLabel({ ...newLabel, color: e.target.value })}
+                      />
+                      <input
+                        className="input"
+                        placeholder={t('card.labels.new')}
+                        value={newLabel.name}
+                        onChange={(e) => setNewLabel({ ...newLabel, name: e.target.value })}
+                      />
+                      <button type="submit" className="btn small" disabled={!newLabel.name.trim() || isBusy('label-create')}>
+                        {t('card.labels.create')}
+                      </button>
+                    </form>
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label id="f-repositories">{t('card.repositories')}</label>
@@ -1112,4 +1166,33 @@ function useGatewayModels(agent: AgentId): { id: string; label: string }[] {
     };
   }, [agent]);
   return models;
+}
+
+/**
+ * A label of the card's quick form with its own color picker (card #53). The picker fires on every
+ * drag, so the chip shows the color at once and the server gets it after a short pause.
+ */
+function LabelColor({ label, onSave }: { label: Label; onSave: (color: string) => Promise<unknown> }) {
+  const [color, setColor] = useState(label.color);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => setColor(label.color), [label.color]);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  return (
+    <label className="label-chip" style={{ background: color, gap: 4 }}>
+      <input
+        type="color"
+        value={color}
+        aria-label={t('card.labels.colorOf', { name: label.name })}
+        onChange={(e) => {
+          const next = e.target.value;
+          setColor(next);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => void onSave(next), 400);
+        }}
+      />
+      {label.name}
+    </label>
+  );
 }

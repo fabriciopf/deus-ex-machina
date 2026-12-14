@@ -3,6 +3,7 @@ import { fmtDate, isOverdue } from './api';
 import { DEFAULT_SORT, compareCards, type CardSort } from './card-sort';
 import { UnseenDot } from './CardTile';
 import { statusLabel, t } from './i18n';
+import { cardClickHandlers } from './card-url';
 
 /** Name of the view (card #152; it was "Hoje"). The code keeps the 'today' id, also stored in cb:view. */
 export const pendingViewName = () => t('board.today.viewName');
@@ -119,7 +120,7 @@ export function TodayView({
             {items.map(({ card, reason, tone }) => {
               const app = card.appId ? appById.get(card.appId) : undefined;
               return (
-                <div key={card.id} className="list-row" role="button" tabIndex={0} onClick={() => onOpen(card.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(card.id)}>
+                <div key={card.id} className="list-row" role="button" tabIndex={0} {...cardClickHandlers(card.id, onOpen)} onKeyDown={(e) => e.key === 'Enter' && onOpen(card.id)}>
                   <span className={'pill today-priority ' + priorityTone(card.priority)} title={t('board.today.priorityTitle')}>
                     P{card.priority} · {priorityLabel(card.priority)}
                   </span>

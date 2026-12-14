@@ -3,6 +3,7 @@ import type { CardSummary } from '../shared/domain';
 import { ActionButton } from './ActionButton';
 import { api, fmtDate, useServerEvents } from './api';
 import { locale, t, type MessageKey } from './i18n';
+import { CardLink } from './CardLink';
 
 interface Signal {
   kind: string;
@@ -362,9 +363,9 @@ export function ImportView({
                   </td>
                   <td className="small">
                     {s.cardId ? (
-                      <button className="btn link small" onClick={() => onOpen(s.cardId!)}>
+                      <CardLink className="btn link small" cardId={s.cardId!} onOpen={onOpen}>
                         {t('automations.row.card', { id: s.cardId })}
-                      </button>
+                      </CardLink>
                     ) : s.decision === 'ignored' ? (
                       t('automations.row.ignored')
                     ) : (

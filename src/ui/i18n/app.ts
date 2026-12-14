@@ -81,6 +81,8 @@ export const app = defineMessages(
     'help.tip.running': 'O contador de execuções do cabeçalho mostra as execuções em curso e deixa escolher quantas rodam ao mesmo tempo.',
     'help.tip.menu': 'O menu ☰ leva a Acompanhamento (criados, concluídos e em aberto ao longo do tempo), Automações, Importação, Arquivados e Configurações.',
     'help.tip.language': 'O globo no cabeçalho troca o idioma da tela: português, inglês ou espanhol.',
+    'help.tip.newTab':
+      'Ctrl+clique ou o botão do meio num card ou num #N abre o card em outra aba. O endereço acompanha a tela (?card=N, ?view=…): copie e envie para abrir o mesmo card.',
 
     'agenda.next': 'Próximo compromisso: {title}, {when}. Abre no Google Calendar.',
     'agenda.now': 'Agora:',
@@ -274,6 +276,8 @@ export const app = defineMessages(
       'help.tip.running': 'The runs counter in the header shows the runs under way and lets you choose how many run at the same time.',
       'help.tip.menu': 'The ☰ menu leads to Tracking (created, done and open cards over time), Automations, Import, Archived and Settings.',
       'help.tip.language': 'The globe in the header changes the screen language: Portuguese, English or Spanish.',
+      'help.tip.newTab':
+        'Ctrl+click or the middle button on a card or on a #N opens the card in another tab. The address follows the screen (?card=N, ?view=…): copy and send it to open the same card.',
 
       'agenda.next': 'Next event: {title}, {when}. Opens in Google Calendar.',
       'agenda.now': 'Now:',
@@ -466,6 +470,8 @@ export const app = defineMessages(
       'help.tip.running': 'El contador de ejecuciones del encabezado muestra las ejecuciones activas y permite elegir cuántas corren a la vez.',
       'help.tip.menu': 'El menú ☰ lleva a Seguimiento (tarjetas creadas, completadas y abiertas a lo largo del tiempo), Automatizaciones, Importación, Archivadas y Configuración.',
       'help.tip.language': 'El globo del encabezado cambia el idioma de la pantalla: portugués, inglés o español.',
+      'help.tip.newTab':
+        'Ctrl+clic o el botón central en una tarjeta o en un #N abre la tarjeta en otra pestaña. La dirección sigue a la pantalla (?card=N, ?view=…): cópiala y envíala para abrir la misma tarjeta.',
 
       'agenda.next': 'Próximo evento: {title}, {when}. Se abre en Google Calendar.',
       'agenda.now': 'Ahora:',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COLUMN_TOAST_MS, cardHref, cardIdFromHash, columnToastFor } from '../src/ui/column-toast';
+import { COLUMN_TOAST_MS, columnToastFor } from '../src/ui/column-toast';
 import { t } from '../src/ui/i18n';
 
 const moved = (from: string, to: string, actor: string) => ({ type: 'card.changed', cardId: 7, data: { from, to, actor } });
@@ -29,19 +29,6 @@ describe('columnToastFor (toast when the system moves a card into review or wait
 
   it('stays up longer than a plain toast, so the link can be clicked', () => {
     expect(COLUMN_TOAST_MS).toBeGreaterThan(3000);
-  });
-});
-
-describe('card link in the address (#card=N)', () => {
-  it('round-trips the id', () => {
-    expect(cardHref(335)).toBe('#card=335');
-    expect(cardIdFromHash(cardHref(335))).toBe(335);
-  });
-
-  it('ignores hashes that do not name a card', () => {
-    for (const hash of ['', '#', '#card=', '#card=0', '#card=012', '#card=abc', '#card=3x', '#card=-1', '#cards=3', '#card=99999999999999999999']) {
-      expect(cardIdFromHash(hash), hash).toBeNull();
-    }
   });
 });
 

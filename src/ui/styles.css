@@ -904,6 +904,17 @@ textarea.input {
   padding: 2px 4px;
 }
 
+/* Links to a card that look like the buttons they replaced (card #576): .btn.link.inline keeps its underline. */
+a.btn,
+a.subtask-row,
+a.unseen-item {
+  text-decoration: none;
+}
+
+a.btn {
+  display: inline-block;
+}
+
 /* Board-wide warnings: last row of .app, so the scroll of the board or page above never moves them (card #173). */
 .banner-dock {
   flex: none;

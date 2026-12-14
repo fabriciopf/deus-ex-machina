@@ -46,7 +46,7 @@ describe('links in card texts', () => {
 
   it('links another card (#N) to open it in the Board', () => {
     const out = html('veio do card #305, não de x#1');
-    expect(out).toContain('<a href="#" class="card-ref" data-card-id="305">#305</a>');
+    expect(out).toContain('<a href="?card=305" class="card-ref" data-card-id="305">#305</a>');
     expect(out.match(/data-card-id/g)).toHaveLength(1);
   });
 
@@ -198,9 +198,9 @@ describe('PR references against card references', () => {
 
   it("opens the Board's own card address", () => {
     const out = html('dexm://card/316, [o card](dexm://card/317) e <dexm://card/318>');
-    expect(out).toContain('<a href="#" class="card-ref" data-card-id="316">dexm://card/316</a>');
-    expect(out).toContain('<a href="#" class="card-ref" data-card-id="317">o card</a>');
-    expect(out).toContain('<a href="#" class="card-ref" data-card-id="318">dexm://card/318</a>');
+    expect(out).toContain('<a href="?card=316" class="card-ref" data-card-id="316">dexm://card/316</a>');
+    expect(out).toContain('<a href="?card=317" class="card-ref" data-card-id="317">o card</a>');
+    expect(out).toContain('<a href="?card=318" class="card-ref" data-card-id="318">dexm://card/318</a>');
   });
 
   it('keeps the other kinds of link as they were', () => {

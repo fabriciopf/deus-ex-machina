@@ -6,6 +6,7 @@ import { NOTICE_CLASS, type NoticeLevel } from './notices';
 
 import { joinList } from './automation-labels';
 import { t } from './i18n';
+import { CardLink } from './CardLink';
 
 const statusText = (s: PublishEntry['status']) => t(`app.publish.status.${s}`);
 
@@ -161,9 +162,9 @@ export function PublishBanner({
             <ul className="publish-list">
               {entries.map((e) => (
                 <li key={e.id}>
-                  <button className="btn link" onClick={() => onOpen(e.cardId)}>
+                  <CardLink className="btn link" cardId={e.cardId} onOpen={onOpen}>
                     #{e.cardId} {e.cardTitle}
-                  </button>
+                  </CardLink>
                   <span className="muted small">
                     <code>{e.branch}</code> · {statusText(e.status)}
                     {e.kind === 'ui' ? ` · ${t('app.publish.uiOnly')}` : e.kind === 'server' ? ` · ${t('app.publish.restarts')}` : ''}

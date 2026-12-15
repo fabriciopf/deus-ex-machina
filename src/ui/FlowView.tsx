@@ -6,6 +6,7 @@ import { FLOW_GROUPS, computeFlow, daysToZero, type FlowAppFilter, type FlowHist
 import { api } from './api';
 import { DataTable, DayChart, Legend, dayLabel, type ChartSeries } from './FlowCharts';
 import { locale, statusLabel, t } from './i18n';
+import { cardClickHandlers } from './card-url';
 
 /** Period choices, in days; null = since the first card. */
 export const FLOW_PERIODS = [7, 14, 30, 90, null] as const;
@@ -251,7 +252,7 @@ function FlowBody({
           ) : (
             <div className="list flow-aging">
               {aging.map((a) => (
-                <div key={a.id} className="list-row" role="button" tabIndex={0} onClick={() => onOpen(a.id)} onKeyDown={(e) => e.key === 'Enter' && onOpen(a.id)}>
+                <div key={a.id} className="list-row" role="button" tabIndex={0} {...cardClickHandlers(a.id, onOpen)} onKeyDown={(e) => e.key === 'Enter' && onOpen(a.id)}>
                   <div className="grow">
                     <div>
                       <span className="muted small">#{a.id}</span> {a.title}

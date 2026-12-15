@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Marked, type MarkedExtension, type TokenizerAndRendererExtension, type Tokens } from 'marked';
+import { cardHref } from './card-url';
 
 /**
  * What the card texts turn into links besides URLs (card #309): Jira keys, GitHub references,
@@ -202,7 +203,8 @@ export function linkTarget(kind: string, value: string): LinkTarget | null {
 const localLink = (path: string, inner: string) =>
   `<a href="#" class="local-path" data-local-path="${escapeHtml(path)}" title="${escapeHtml(path)}">${inner}</a>`;
 
-const cardLink = (id: number, inner: string) => `<a href="#" class="card-ref" data-card-id="${id}">${inner}</a>`;
+// A real address, so Ctrl-click, the middle button and "open in new tab" take the card to another tab (card #576).
+const cardLink = (id: number, inner: string) => `<a href="${cardHref(id)}" class="card-ref" data-card-id="${id}">${inner}</a>`;
 
 interface RefToken extends Tokens.Generic {
   type: 'autoref';

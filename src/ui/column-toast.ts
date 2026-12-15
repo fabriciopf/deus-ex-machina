@@ -30,18 +30,5 @@ export function columnToastFor(msg: ChangeMessage): Status | null {
   return TOAST_STATUSES.includes(to as Status) ? (to as Status) : null;
 }
 
-const HASH_PREFIX = '#card=';
-
-/** Address of a card on the Board: opening it (even in a new tab) opens the card's modal. */
-export function cardHref(id: number): string {
-  return `${HASH_PREFIX}${id}`;
-}
-
-/** Card id named by a location hash (`#card=335`), or null. */
-export function cardIdFromHash(hash: string): number | null {
-  if (!hash.startsWith(HASH_PREFIX)) return null;
-  const raw = hash.slice(HASH_PREFIX.length);
-  if (!/^[1-9]\d*$/.test(raw)) return null;
-  const id = Number(raw);
-  return Number.isSafeInteger(id) ? id : null;
-}
+// The toast's link is the card's address, `?card=N` (card-url.ts, card #576); the `#card=N` it used
+// before still opens the card.

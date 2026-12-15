@@ -8,7 +8,8 @@ import { Board, navigationGrid, readCollapsed } from './Board';
 import { CardModal } from './CardModal';
 import { setBoardRefs } from './markdown';
 import { chimeFor, electRingerTab, playChime, ring, unlockOnFirstGesture } from './chime';
-import { COLUMN_TOAST_LINGER_MS, COLUMN_TOAST_MS, cardHref, cardIdFromHash, columnToastFor } from './column-toast';
+import { COLUMN_TOAST_LINGER_MS, COLUMN_TOAST_MS, columnToastFor } from './column-toast';
+import { addressFor, cardClickHandlers, cardHref, opensElsewhere, placeFromLocation } from './card-url';
 import { MonitorIcon, MoonIcon, PauseIcon, PlayIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './HeaderIcons';
 import { AutomationsView } from './AutomationsView';
 import { FlowView } from './FlowView';
@@ -68,8 +69,9 @@ function writeStore(key: string, value: string): void {
 export function App() {
   const [data, setData] = useState<BoardData | null>(null);
   const [archived, setArchived] = useState<CardSummary[]>([]);
-  const [view, setView] = useState<View>(() => (readStore('cb:view') as View) || 'board');
-  const [openId, setOpenId] = useState<number | null>(null);
+  // The address names the view and the open card (card #576, D148); without a view in it, the last one used.
+  const [view, setView] = useState<View>(() => placeFromLocation(window.location.search, window.location.hash).view ?? ((readStore('cb:view') as View) || 'board'));
+  const [openId, setOpenId] = useState<number | null>(() => placeFromLocation(window.location.search, window.location.hash).cardId);
   // The card the modal moved on to after an approval or archive: it opens with its buttons briefly locked (card #165).
   const [advancedTo, setAdvancedTo] = useState<number | null>(null);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -137,17 +139,29 @@ export function App() {
     writeStore('cb:view', view);
   }, [view]);
 
-  // `#card=N` in the address opens that card (the toast's link, also in a new tab; card #335).
+  // The address follows the screen: `?card=N` while a card is open, `?view=...` off the board (card #576,
+  // D148). It replaces the history entry instead of adding one, so Back still leaves the Board and never
+  // walks through every card opened (nor lands on a card that no longer exists and closes again).
   useEffect(() => {
-    const openFromHash = () => {
-      const id = cardIdFromHash(window.location.hash);
-      if (id === null) return;
-      setOpenId(id);
-      history.replaceState(null, '', window.location.pathname + window.location.search);
+    const here = window.location.pathname + window.location.search + window.location.hash;
+    const next = addressFor(window.location, { cardId: openId, view });
+    if (next !== here) history.replaceState(history.state, '', next);
+  }, [openId, view]);
+
+  // A change of the address without a reload (the old `#card=N` of card #335, Back and Forward across a
+  // hash) shows what it names. A view it does not name stays as it is.
+  useEffect(() => {
+    const follow = () => {
+      const place = placeFromLocation(window.location.search, window.location.hash);
+      setOpenId(place.cardId);
+      if (place.view) setView(place.view);
     };
-    openFromHash();
-    window.addEventListener('hashchange', openFromHash);
-    return () => window.removeEventListener('hashchange', openFromHash);
+    window.addEventListener('hashchange', follow);
+    window.addEventListener('popstate', follow);
+    return () => {
+      window.removeEventListener('hashchange', follow);
+      window.removeEventListener('popstate', follow);
+    };
   }, []);
 
   // Items in "Minhas pendências"; null until the board loads.
@@ -661,7 +675,7 @@ export function App() {
             ) : (
               <div className="list">
                 {archived.map((c) => (
-                  <div key={c.id} className="list-row" role="button" tabIndex={0} onClick={() => setOpenId(c.id)}>
+                  <div key={c.id} className="list-row" role="button" tabIndex={0} {...cardClickHandlers(c.id, setOpenId)}>
                     <span className="pill">{statusLabel(c.status)}</span>
                     <div className="grow">
                       <span className="muted small">#{c.id}</span> {c.title}
@@ -731,7 +745,7 @@ export function App() {
               href={cardHref(toast.card.id)}
               onClick={(e) => {
                 // Ctrl/Cmd/Shift/middle click keep the browser's own behavior (new tab or window).
-                if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+                if (opensElsewhere(e)) return;
                 e.preventDefault();
                 setOpenId(toast.card!.id);
                 window.clearTimeout(toastTimer.current);

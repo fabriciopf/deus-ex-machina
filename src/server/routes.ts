@@ -62,6 +62,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       // The cover of a card without its own agent shows this one (D98).
       defaultAgent: ctx.config.defaultAgent,
       usage: ctx.usage?.get() ?? null,
+      codexUsage: ctx.usage?.getCodex() ?? null,
       agenda: ctx.agenda?.get() ?? null,
       slack: ctx.slack?.get() ?? null,
       mail: ctx.mail?.get() ?? null,

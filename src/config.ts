@@ -110,7 +110,7 @@ export interface Config {
   protectedBranches: string;
   /** Base URL of the Jira site, e.g. https://acme.atlassian.net; a "jira" link with an issue key opens there. '' = plain text. */
   jiraBaseUrl: string;
-  /** Jira project keys that link in the card texts ("PROD, STAYS2"); '' = any KEY-123 (card #309). */
+  /** Jira project keys that link in the card texts ("PROD, OPS"); '' = any KEY-123 (card #309). */
   jiraProjectKeys: string;
   /** CLAUDE_CODE_ENTRYPOINT of every run; 'claude-vscode' unlocks the Artifact tool (D60); '' = inherit the Board's own. */
   runnerEntrypoint: string;
@@ -142,7 +142,7 @@ export interface Config {
    */
   selfUpdateAuthors: string;
   /**
-   * Plugin rules of every Claude Code run (D128), e.g. `-vercel -ignite`; a project and a card add their
+   * Plugin rules of every Claude Code run (D128), e.g. `-vercel -toolkit`; a project and a card add their
    * own on top. '' = the user's settings.json decides alone.
    */
   runPlugins: string;
@@ -399,7 +399,7 @@ export function saveConfig(current: Config, patch: Partial<Config>): Config {
   if (next.jiraBaseUrl && !/^https?:\/\//.test(next.jiraBaseUrl)) throw new Error('jiraBaseUrl: use uma URL http(s), como https://empresa.atlassian.net.');
   next.jiraProjectKeys = jiraKeyList(next.jiraProjectKeys).join(', ');
   if (jiraKeyList(next.jiraProjectKeys).some((k) => !/^[A-Z]{2}[A-Z0-9]{0,8}$/.test(k))) {
-    throw new Error('jiraProjectKeys: use chaves de projeto separadas por vírgula, como PROD, STAYS2.');
+    throw new Error('jiraProjectKeys: use chaves de projeto separadas por vírgula, como PROD, OPS.');
   }
   if (!next.selfRepoPath) next.selfRepoPath = null;
   if (!next.workspaceDir) next.workspaceDir = null;

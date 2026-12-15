@@ -73,7 +73,7 @@ export interface PromptInput {
 /** Comments of the card that go into the prompt (D94): all of them in a new session, only the user's new ones in a resumed one. */
 export function promptComments(comments: CardDetail['comments'], since: string | null | undefined): CardDetail['comments'] {
   const visible = comments.filter((c) => c.author !== 'system');
-  return since ? visible.filter((c) => c.author === 'user' && c.createdAt >= since) : visible;
+  return since ? visible.filter((c) => c.author === 'user' && c.createdAt > since) : visible;
 }
 
 export interface SplitHint {

@@ -494,7 +494,6 @@ export class Runner implements RunnerControl {
       if (human) bus.publish({ type: 'execution.progress', cardId: run.cardId, executionId: run.executionId, data: { line: human } });
       // Only Claude Code's own runs read the plan: an OpenRouter or Ollama run is Claude Code on another endpoint (D143).
       if (ev.type === 'rate_limit_event' && run.lane === 'claude' && this.ctx.usage?.update(ev.rate_limit_info)) this.meter.sample(this.ctx.usage.get());
-      if (ev.type === 'codex_rate_limit_event' && run.lane === 'codex') this.ctx.usage?.updateCodex(ev.rate_limits);
     };
     const drainLines = (all: boolean) => {
       for (const line of tail.read(all)) handle(line);

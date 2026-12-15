@@ -545,7 +545,7 @@ export function App() {
                     </span>
                   )}
                   <span className="counter-sep" aria-hidden="true" />
-                  <UsageChip usage={data?.usage ?? null} agents={runner} />
+                  <UsageChip usage={data?.usage ?? null} codexUsage={data?.codexUsage ?? null} agents={runner} />
                 </span>
               )}
               <AgendaChip agenda={data?.agenda ?? null} />

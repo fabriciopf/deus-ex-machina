@@ -73,7 +73,7 @@ export interface PromptInput {
 /** Comments of the card that go into the prompt (D94): all of them in a new session, only the user's new ones in a resumed one. */
 export function promptComments(comments: CardDetail['comments'], since: string | null | undefined): CardDetail['comments'] {
   const visible = comments.filter((c) => c.author !== 'system');
-  return since ? visible.filter((c) => c.author === 'user' && c.createdAt >= since) : visible;
+  return since ? visible.filter((c) => c.author === 'user' && c.createdAt > since) : visible;
 }
 
 export interface SplitHint {
@@ -98,6 +98,36 @@ A descrição traz uma lista de ${items} itens${context ? ' com um texto de cont
 - **Uma tarefa só:** os itens são passos em sequência, requisitos ou critérios de aceite da mesma entrega. Não chame card_split; faça a tarefa normalmente.
 
 Se a descrição pedir para não dividir, não divida.`;
+}
+
+/** Today in the Board's local time, as YYYY-MM-DD: the reference for a due date written as "sexta" or "semana que vem". */
+function localToday(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * When a card leaves "Pronta para o agente" or "Não iniciada" for "Em andamento" (card #54): the agent
+ * checks the card's project, labels, priority and due date before the work. On the first run always;
+ * when the card comes back to the queue, only if something is still empty.
+ */
+export function setupSection({ detail, apps, labels }: PromptInput, kind: PromptKind, now = new Date()): string {
+  const card = detail.card;
+  const missing = [card.appId === null && 'projeto', !card.labelIds.length && 'labels', !card.dueDate && 'prazo'].filter(Boolean) as string[];
+  if (kind !== 'first' && !(kind === 'requeue' && missing.length)) return '';
+  const active = apps.filter((a) => !a.archived);
+  const appList = active.length ? active.map((a) => `${a.name}${a.description?.trim() ? ` (${a.description.trim().replace(/\s+/g, ' ').slice(0, 120)})` : ''}`).join('; ') : '(nenhum cadastrado)';
+  const labelList = labels.length ? labels.map((l) => l.name).join(', ') : '(nenhuma cadastrada)';
+  return `## Antes de começar: confira a configuração do card
+
+O card acabou de entrar em andamento. Antes do trabalho, veja se dá para configurar corretamente o projeto, as labels, a prioridade e o prazo, a partir do título, da descrição e dos comentários${missing.length ? ` (hoje estão vazios: ${missing.join(', ')})` : ''}. Ajuste com uma única chamada a card_update e siga para a tarefa; não pergunte nada ao usuário só por isso.
+
+- **Projeto** (\`app\`): um dos cadastrados: ${appList}. Preencha quando o texto deixar claro de qual se trata; não troque um projeto já escolhido, a menos que esteja claramente errado.
+- **Labels** (\`addLabels\`): use as cadastradas (${labelList}) que se apliquem. Só crie uma label nova se nenhuma servir e ela for útil para outros cards.
+- **Prioridade** (\`priority\`, 1 = alta, 2 = média-alta, 3 = normal, 4 = baixa): mude só quando o texto indicar urgência ou que pode esperar.
+- **Prazo** (\`dueDate\`, AAAA-MM-DD; hoje é ${localToday(now)}): só se o card citar uma data ou um prazo. Não invente.
+
+Na dúvida, deixe como está. Se mudar algo, diga o que mudou e por quê no primeiro card_comment.`;
 }
 
 const refLine = (t: CardRef) => `- #${t.id} ${t.title} (${STATUS_SHORT_LABELS[t.status]})`;
@@ -220,6 +250,8 @@ function handoffAsk(kind: PromptKind, nextPrompt: string | null, cardId: number)
   }
 }
 
+const withSetup = (section: string) => (section ? `${section}\n\n` : '');
+
 /** The user turn sent on stdin. */
 export function buildUserPrompt(kind: PromptKind, input: PromptInput, nextPrompt: string | null): string {
   const card = input.detail.card;
@@ -228,7 +260,7 @@ export function buildUserPrompt(kind: PromptKind, input: PromptInput, nextPrompt
   }
   switch (kind) {
     case 'first':
-      return `Execute o card #${card.id}.\n\n${input.split ? `${splitSection(input.split)}\n\n` : ''}${cardContext(input)}`;
+      return `Execute o card #${card.id}.\n\n${input.split ? `${splitSection(input.split)}\n\n` : ''}${withSetup(setupSection(input, kind))}${cardContext(input)}`;
     case 'reply':
       return `Resposta do usuário à sua pergunta:\n\n${nextPrompt ?? ''}\n\nContinue a tarefa a partir daqui.`;
     case 'adjust':
@@ -242,6 +274,6 @@ export function buildUserPrompt(kind: PromptKind, input: PromptInput, nextPrompt
     case 'midrun':
       return `Enquanto a execução anterior deste card rodava, o usuário comentou no card, e o comentário não chegou a você antes do fim:\n\n${nextPrompt ?? ''}\n\nAtenda ao comentário. Se ele mudar o trabalho, faça o que ele pede e entregue de novo com card_submit_for_review; se só pedir informação, responda com card_comment e entregue de novo. Se a execução anterior terminou com uma pergunta (card_ask_user) e o comentário não a responde, pergunte de novo.`;
     case 'requeue':
-      return `O usuário colocou o card de volta na fila. O card pode ter mudado; continue a partir do estado atual:\n\n${cardContext(input)}`;
+      return `O usuário colocou o card de volta na fila. O card pode ter mudado; continue a partir do estado atual.\n\n${withSetup(setupSection(input, kind))}${cardContext(input)}`;
   }
 }

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { boardHome } from '../config.js';
 import type { AppContext, SelfUpdateControl } from '../context.js';
@@ -74,11 +75,32 @@ const GOOD_SIGNATURE = ['G'];
  * makes when the public copy's PR is merged (D66); GitHub signs it with its own key, which only says
  * that someone with access to the repository merged it, so the signature is not what lets it through.
  */
+function fallbackMergeTree(repo: string, p0: string, p1: string): string | null {
+  const base = git(repo, ['merge-base', p0, p1]);
+  if (!base.ok || !base.out) return null;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-merge-tree-'));
+  try {
+    const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index'), GIT_WORK_TREE: tmp };
+    if (!git(repo, ['read-tree', '-i', '-m', base.out, p0, p1], env).ok) return null;
+    const unmerged = git(repo, ['ls-files', '--unmerged'], env);
+    if (!unmerged.ok) return null;
+    if (unmerged.out && !git(repo, ['merge-index', '-q', 'git-merge-one-file', '-a'], env).ok) return null;
+    const written = git(repo, ['write-tree'], env);
+    return written.ok ? written.out : null;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function isCleanMerge(repo: string, parents: string[], sha: string): boolean {
   if (parents.length !== 2) return false;
-  const merged = git(repo, ['merge-tree', '--write-tree', parents[0], parents[1]]);
   const tree = git(repo, ['rev-parse', `${sha}^{tree}`]);
-  return merged.ok && tree.ok && merged.out.split('\n')[0] === tree.out;
+  if (!tree.ok) return false;
+  const merged = git(repo, ['merge-tree', '--write-tree', parents[0], parents[1]]);
+  if (merged.ok) return merged.out.split('\n')[0] === tree.out;
+  // git < 2.38 lacks `merge-tree --write-tree`; compute the 3-way tree in a throwaway index.
+  if (!/unknown rev --write-tree|unrecognized|usage:/i.test(merged.out)) return false;
+  return fallbackMergeTree(repo, parents[0], parents[1]) === tree.out;
 }
 
 /**

@@ -9,6 +9,8 @@ import { statusLabel, statusShortLabel, t } from './i18n';
 import { linkTarget, renderMarkdown, setCardLinks, setLinkContext } from './markdown';
 import { useImagePaste } from './paste-image';
 import { Timeline } from './Timeline';
+import { CardLink } from './CardLink';
+import { opensElsewhere } from './card-url';
 
 const resumeLabel = (m: ResumeMode) => t(m === 'resume' ? 'card.resumeResume' : 'card.resumeHandoff');
 
@@ -123,6 +125,8 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
   const onTextLink = (e: ReactMouseEvent) => {
     const a = (e.target as HTMLElement).closest?.('a[data-local-path], a[data-card-id]') as HTMLAnchorElement | null;
     if (!a) return;
+    // A #N with Ctrl/Cmd/Shift follows its `?card=N` address to another tab or window (card #576).
+    if (a.dataset.cardId && opensElsewhere(e)) return;
     e.preventDefault();
     if (a.dataset.cardId) {
       const id = Number(a.dataset.cardId);
@@ -334,9 +338,9 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
               {parent && (
                 <>
                   {` · ${t('card.taskOf')} `}
-                  <button className="btn link small" onClick={() => onOpenCard(parent.id)}>
+                  <CardLink className="btn link small" cardId={parent.id} onOpen={onOpenCard}>
                     #{parent.id} {parent.title}
-                  </button>
+                  </CardLink>
                 </>
               )}
               {/* Only for edits without a button of their own: a busy button already says what it is doing. */}
@@ -623,13 +627,13 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                 </div>
                 <div className="muted small">{t('card.tasksHint')}</div>
                 {subtasks.map((task) => (
-                  <button key={task.id} className="subtask-row" onClick={() => onOpenCard(task.id)}>
+                  <CardLink key={task.id} className="subtask-row" cardId={task.id} onOpen={onOpenCard}>
                     <span className="text">
                       <span className="muted small">#{task.id} </span>
                       {task.title}
                     </span>
                     <span className={`sub-status s-${task.status}`}>{statusShortLabel(task.status)}</span>
-                  </button>
+                  </CardLink>
                 ))}
               </div>
             )}
@@ -945,12 +949,9 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   onChange={(e) => void patch({ permissionMode: e.target.value || null })}
                 >
                   <option value="">{t('card.fromSettings')}</option>
-                  {card.permissionMode && !PERMISSION_MODES.includes(card.permissionMode) && (
-                    <option value={card.permissionMode}>{card.permissionMode}</option>
-                  )}
-                  {PERMISSION_MODES.map((m) => (
+                  {PERMISSION_MODES.filter((m) => m !== 'bypassPermissions').map((m) => (
                     <option key={m} value={m}>
-                      {t(m === 'plan' ? 'card.permissionPlan' : 'card.permissionWorkspaceWrite')}
+                      {m}
                     </option>
                   ))}
                 </select>

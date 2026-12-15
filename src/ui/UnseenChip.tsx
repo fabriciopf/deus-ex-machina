@@ -4,6 +4,7 @@ import { UnseenDot } from './CardTile';
 import { BellIcon, CloseIcon } from './HeaderIcons';
 import { statusLabel, t } from './i18n';
 import { showUnseenChip, unseenCards } from './unseen';
+import { CardLink } from './CardLink';
 
 /**
  * Header chip with the number of unread cards (card #350): the cards Claude or the runner put in
@@ -93,7 +94,7 @@ export function UnseenChip({
               const app = card.appId ? appById.get(card.appId) : undefined;
               return (
                 <li key={card.id}>
-                  <button className="unseen-item" onClick={() => pick(card.id)}>
+                  <CardLink className="unseen-item" cardId={card.id} onOpen={pick}>
                     <span className="unseen-item-title">
                       <UnseenDot status={card.status} />
                       <span className="muted small">#{card.id}</span> {card.title}
@@ -102,7 +103,7 @@ export function UnseenChip({
                       {statusLabel(card.status)}
                       {app ? ` · ${app.name}` : ''}
                     </span>
-                  </button>
+                  </CardLink>
                 </li>
               );
             })}

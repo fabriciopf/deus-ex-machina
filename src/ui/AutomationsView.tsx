@@ -4,6 +4,7 @@ import { ActionButton } from './ActionButton';
 import { api, fmtDate } from './api';
 import { fireReasonLabel, triggerText } from './automation-labels';
 import { statusLabel, t } from './i18n';
+import { CardLink } from './CardLink';
 
 // Automations (D72): one text box in plain words creates one; the list shows what was understood.
 
@@ -324,9 +325,9 @@ function AutomationRow({
           {a.lastCardId && (
             <>
               {' · '}
-              <button className="btn link inline small" onClick={() => onOpen(a.lastCardId!)}>
+              <CardLink className="btn link inline small" cardId={a.lastCardId!} onOpen={onOpen}>
                 {t('automations.openCard', { id: a.lastCardId })}
-              </button>
+              </CardLink>
             </>
           )}
         </div>
@@ -401,9 +402,9 @@ function RunHistory({ runs: allRuns, onOpen }: { runs: AutomationRun[]; onOpen: 
                 <span className={'pill' + (outcome.tone ? ` ${outcome.tone}` : '')}>{outcome.label}</span>
                 <span className="run-card">
                   {r.cardId && r.cardStatus ? (
-                    <button className="btn link inline small" onClick={() => onOpen(r.cardId!)} title={r.cardTitle ?? undefined}>
+                    <CardLink className="btn link inline small" cardId={r.cardId!} onOpen={onOpen} title={r.cardTitle ?? undefined}>
                       #{r.cardId} · {state}
-                    </button>
+                    </CardLink>
                   ) : (
                     <span className="muted small">{state}</span>
                   )}

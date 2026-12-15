@@ -17,6 +17,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { NEWEST_FIRST_STATUSES, isColumnShown, STATUSES, type App, type CardSummary, type Label, type Repository, type Status } from '../shared/domain';
 import { ActionButton, useBusy } from './ActionButton';
 import { CardTile } from './CardTile';
+import { cardClickHandlers } from './card-url';
 import { collapsedStripLabel, columnCountText, columnNeedsAttention } from './board-filters';
 import { DEFAULT_SORT, compareCards, type CardSort } from './card-sort';
 import { statusDescription, statusLabel, t } from './i18n';
@@ -123,7 +124,8 @@ function SortableCard(props: {
       {...listeners}
       role="button"
       aria-label={`#${card.id} ${card.title}`}
-      onClick={() => props.onOpen(card.id)}
+      // Ctrl/Cmd-click and the middle button open the card in a new tab (card #576, D148).
+      {...cardClickHandlers(card.id, props.onOpen)}
       onFocus={() => props.onFocus(card.id)}
       onKeyDown={onKeyDown}
     />

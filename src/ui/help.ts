@@ -50,7 +50,7 @@ export function helpSteps(): string[] {
 
 /** Other places worth knowing, one line each. */
 export function helpTips(): string[] {
-  return [t('app.help.tip.info'), t('app.help.tip.running'), t('app.help.tip.menu'), t('app.help.tip.language')];
+  return [t('app.help.tip.info'), t('app.help.tip.running'), t('app.help.tip.menu'), t('app.help.tip.newTab'), t('app.help.tip.language')];
 }
 
 /**

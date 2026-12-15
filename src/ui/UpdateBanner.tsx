@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { uiAssets, uiChanged, type UiBuildInfo } from '../shared/ui-build';
 import { t } from './i18n';
+import { CardLink } from './CardLink';
 
 /**
  * When this page was loaded and which build it runs (D51). The Vite dev server loads `/src/main.tsx`,
@@ -80,9 +81,9 @@ export function UpdateBanner({ update, dismiss, onOpen }: { update: UiBuildInfo;
             {cards.map((c, i) => (
               <span key={c.cardId}>
                 {i > 0 && ', '}
-                <button className="btn link inline" onClick={() => onOpen(c.cardId)}>
+                <CardLink className="btn link inline" cardId={c.cardId} onOpen={onOpen}>
                   #{c.cardId} {c.cardTitle}
-                </button>
+                </CardLink>
               </span>
             ))}
             .

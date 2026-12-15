@@ -493,6 +493,25 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     expect(head()).toBe(before);
   });
 
+  it('applies a clean GitHub merge commit of a trusted author even without SSH signing (git < 2.38 fallback)', async () => {
+    auto('test@example.com');
+    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR sem assinatura";\n' });
+    const s = await updater.check();
+    expect(s.untrusted).toBeNull();
+    await updater.whenIdle();
+    expect(head()).toBe(merge);
+  });
+
+  it('refuses an evil merge commit of a trusted author even without SSH signing', async () => {
+    auto('test@example.com');
+    const before = head();
+    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR";\n' }, { 'src/evil.ts': 'export const x = 1;\n' });
+    const s = await updater.check();
+    expect(s.untrusted).toContain(merge.slice(0, 7));
+    expect(updater.isBusy()).toBe(false);
+    expect(head()).toBe(before);
+  });
+
   it('does not check signatures in notify mode', async () => {
     push({ 'src/ui/App.tsx': 'export const title = "v2";\n' });
     expect((await updater.check()).untrusted).toBeNull();

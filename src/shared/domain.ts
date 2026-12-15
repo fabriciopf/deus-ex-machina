@@ -140,7 +140,7 @@ export const CONCURRENCY_PRESETS: string[] = [AUTO_CONCURRENCY, '0', '1', '2', '
  */
 export type AgentConcurrencySetting = number | typeof AUTO_CONCURRENCY | typeof UNLIMITED_CONCURRENCY;
 export const ANTIGRAVITY_CONCURRENCY_PRESETS: string[] = [AUTO_CONCURRENCY, '0', '1', '2', '4', '8', UNLIMITED_CONCURRENCY];
-/** Codex CLI's choices (D125): no automatic mode, Codex reports no quota the Board can read. */
+/** Codex CLI's choices (D125): no automatic concurrency mode; quota windows are shown when its CLI reports them. */
 export const CODEX_CONCURRENCY_PRESETS: string[] = ['0', '1', '2', '4', '8', UNLIMITED_CONCURRENCY];
 /** Automatic by default since the review of card #198 (it used to be 2). */
 export const DEFAULT_ANTIGRAVITY_CONCURRENCY: AgentConcurrencySetting = AUTO_CONCURRENCY;
@@ -838,5 +838,13 @@ export interface UsageSnapshot {
   fiveHour: UsageWindow | null;
   sevenDay: UsageWindow | null;
   /** When the Board read it (ISO). */
+  observedAt: string;
+}
+
+
+/** Codex CLI's primary and secondary plan windows, as reported in token_count events. */
+export interface CodexUsageSnapshot {
+  primary: UsageWindow & { windowMinutes: number };
+  secondary: (UsageWindow & { windowMinutes: number }) | null;
   observedAt: string;
 }

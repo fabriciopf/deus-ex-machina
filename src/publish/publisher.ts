@@ -11,6 +11,7 @@ import { canonicalDir, git, gitShow, linkDir, runCommand, samePath, spawnDetache
 import { CLI_NAME, isBoardEnvKey } from '../shared/brand.js';
 import { countTestFiles, failedTestFiles, progressDetail, testProgress } from './test-progress.js';
 import { INTEGRATION_TESTS, testScope, UNIT_ONLY_ARGS, type TestScope } from './test-scope.js';
+import { isLaunchdProcess } from './relaunch.js';
 
 /**
  * Publication of the Board's own improvements (D42). A delivered card of the Board's repo enters the
@@ -907,7 +908,8 @@ export class Publisher {
     const bin = path.join(repo, 'bin', `${CLI_NAME}.mjs`);
     const startArgs = this.ctx.startArgs ?? ['start'];
     const mode = this.restartMode();
-    spawnDetached(process.execPath, [bin, 'relaunch', '--wait-pid', String(process.pid), '--mode', mode, '--', ...startArgs], {
+    const managed = isLaunchdProcess() ? ['--managed'] : [];
+    spawnDetached(process.execPath, [bin, 'relaunch', '--wait-pid', String(process.pid), '--mode', mode, ...managed, '--', ...startArgs], {
       cwd: repo,
       logFile: path.join(boardHome(), 'publish.log'),
     });

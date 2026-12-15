@@ -190,7 +190,7 @@ node bin/codex-exec.mjs runs/<id>/codex-run.json
 - **Same card flow:** every option goes as a `-c` override of your `config.toml`, including the Board's MCP server over HTTP with the card's headers. The Board's tools are approved for that card-scoped server so `codex exec` can deliver questions and results despite its non-interactive `approval_policy=never`; this does not expand the shell/file sandbox. The Board's rules go at the top of the prompt, which codex reads on stdin. The client writes the run in Claude Code's stream format.
 - **Sandbox:** `workspace-write` by default, `read-only` for a card in plan mode, `danger-full-access` when the card allows everything. `codexNetworkAccess` decides whether its commands reach the network.
 - **Push rules:** codex takes no list of forbidden commands, so the client stops the run when a shell command the `prPolicy` forbids starts, and resumes the session telling codex why. The worktree's pre-push hook is the lock that does not race.
-- **Sessions, effort and limits:** codex picks the session id (`thread_id`); a reply resumes it. The card effort goes as `model_reasoning_effort` (xhigh and max become `xhigh`). Codex runs have their own fixed limit, `codexConcurrency`; there is no automatic mode, since codex reports no quota.
+- **Sessions, effort and limits:** codex picks the session id (`thread_id`); a reply resumes it. The card effort goes as `model_reasoning_effort` (xhigh and max become `xhigh`). Codex runs have their own fixed limit, `codexConcurrency`; there is no automatic concurrency mode. The header shows the primary and secondary quota windows reported by Codex CLI while a Codex run is active.
 
 ### OpenRouter and Ollama as the agent
 

@@ -355,7 +355,10 @@ describe('automatic mode (D89)', () => {
 });
 
 describe('automatic mode only applies commits it can trust (card #225)', () => {
-  const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  // SSH signing (gpg.format=ssh) needs git >= 2.34 besides ssh-keygen (card #97).
+  const gitVersion = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
+  const gitSignsWithSsh = !!gitVersion && (Number(gitVersion[1]) > 2 || (Number(gitVersion[1]) === 2 && Number(gitVersion[2]) >= 34));
+  const hasSshKeygen = gitSignsWithSsh && spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
 
   /** An SSH key that signs commits in `dir`; `trusted` puts it in the install's allowed signers. */
   function signWith(dir: string, name: string, trusted: boolean): void {

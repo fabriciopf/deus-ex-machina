@@ -9,7 +9,7 @@ import type { PromptKind } from './prompt.js';
  * rereading the whole previous session on every turn. A reply to a question and a retry stay on
  * --resume: the work stopped in the middle, and the reasoning of that session is what is missing.
  */
-export const HANDOFF_KINDS: readonly PromptKind[] = ['adjust', 'comment', 'midrun', 'requeue'];
+export const HANDOFF_KINDS: readonly PromptKind[] = ['adjust', 'comment', 'midrun', 'requeue', 'merge'];
 
 /** The mode a card uses: its own choice, else the settings. */
 export function effectiveResumeMode(card: Pick<Card, 'resumeMode'>, config: Pick<Config, 'resumeMode'>): ResumeMode {

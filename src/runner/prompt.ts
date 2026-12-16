@@ -6,7 +6,7 @@ import { STATUS_LABELS, STATUS_SHORT_LABELS, type App, type CardDetail, type Car
 import { MCP_NAME, PRODUCT_NAME } from '../shared/brand.js';
 import { handoffSection, type HandoffInfo } from './handoff.js';
 
-export type PromptKind = 'first' | 'reply' | 'adjust' | 'comment' | 'retry' | 'requeue' | 'moved' | 'midrun';
+export type PromptKind = 'first' | 'reply' | 'adjust' | 'comment' | 'retry' | 'requeue' | 'moved' | 'midrun' | 'merge';
 
 /** Longest user comment handed to the agent whole; longer ones are cut (the card keeps the full text). */
 const COMMENT_MAX = 4000;
@@ -245,6 +245,8 @@ function handoffAsk(kind: PromptKind, nextPrompt: string | null, cardId: number)
       return `O usuário comentou no card depois da entrega:\n\n${nextPrompt ?? ''}\n\nAtenda ao comentário e entregue de novo com card_submit_for_review. Se o comentário só pedir informação, responda no card com card_comment antes de entregar.`;
     case 'midrun':
       return `Enquanto a execução anterior deste card rodava, o usuário comentou no card, e o comentário não chegou a ela antes do fim:\n\n${nextPrompt ?? ''}\n\nAtenda ao comentário. Se ele mudar o trabalho, faça o que ele pede e entregue de novo com card_submit_for_review; se só pedir informação, responda com card_comment e entregue de novo.`;
+    case 'merge':
+      return `${nextPrompt ?? ''}\n\nEntregue de novo com card_submit_for_review quando terminar.`;
     default:
       return `O usuário colocou o card #${cardId} de volta na fila. O card pode ter mudado; continue a partir do estado atual.`;
   }
@@ -273,6 +275,8 @@ export function buildUserPrompt(kind: PromptKind, input: PromptInput, nextPrompt
       return `Continue o card #${card.id} numa sessão nova. As execuções anteriores rodaram noutra pasta, sem o workspace; agora você tem o CLAUDE.md, as skills e o código do workspace. Os comentários abaixo trazem o que já foi feito e perguntado.${nextPrompt ? `\n\nÚltima mensagem do usuário:\n\n${nextPrompt}` : ''}\n\n${cardContext(input)}`;
     case 'midrun':
       return `Enquanto a execução anterior deste card rodava, o usuário comentou no card, e o comentário não chegou a você antes do fim:\n\n${nextPrompt ?? ''}\n\nAtenda ao comentário. Se ele mudar o trabalho, faça o que ele pede e entregue de novo com card_submit_for_review; se só pedir informação, responda com card_comment e entregue de novo. Se a execução anterior terminou com uma pergunta (card_ask_user) e o comentário não a responde, pergunte de novo.`;
+    case 'merge':
+      return `${nextPrompt ?? ''}\n\nEntregue de novo com card_submit_for_review quando terminar.\n\nEstado atual do card:\n\n${cardContext(input)}`;
     case 'requeue':
       return `O usuário colocou o card de volta na fila. O card pode ter mudado; continue a partir do estado atual.\n\n${withSetup(setupSection(input, kind))}${cardContext(input)}`;
   }

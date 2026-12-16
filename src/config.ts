@@ -234,6 +234,22 @@ export function protectedBranchList(value: string | null | undefined): string[] 
   return list.length ? list : protectedBranchList(DEFAULT_CONFIG.protectedBranches);
 }
 
+/**
+ * The settings a card sees: its project's own push policy and protected branches (card #122) replace
+ * the global ones; a project that sets none follows the settings. Every other setting is untouched.
+ */
+export function configForApp<T extends Pick<Config, 'prPolicy' | 'protectedBranches'>>(
+  config: T,
+  app: { prPolicy?: Config['prPolicy'] | null; protectedBranches?: string | null } | null | undefined,
+): T {
+  if (!app || (!app.prPolicy && !app.protectedBranches?.trim())) return config;
+  return {
+    ...config,
+    prPolicy: app.prPolicy || config.prPolicy,
+    protectedBranches: app.protectedBranches?.trim() ? protectedBranchList(app.protectedBranches).join(', ') : config.protectedBranches,
+  };
+}
+
 export function expandHome(p: string): string {
   if (p === '~') return os.homedir();
   if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2));

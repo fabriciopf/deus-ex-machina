@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expandHome, paths, protectedBranchList } from '../config.js';
+import { configForApp, expandHome, paths, protectedBranchList } from '../config.js';
 import type { AppContext } from '../context.js';
 import type { BusMessage } from '../server/bus.js';
 import type { Card } from '../shared/domain.js';
@@ -99,6 +99,8 @@ export interface CheckOutcome {
   /** false = the delivery is refused; message says why, for the agent. */
   ok: boolean;
   message: string | null;
+  /** The check did not run because another run of it is in progress (not a verdict on the work). */
+  busy?: boolean;
 }
 
 export interface ProjectInfo {
@@ -161,13 +163,20 @@ export class ProjectLifecycle {
     return repo ? loadContract(repo) : null;
   }
 
-  private repoOf(card: Card): string | null {
+  /** The main checkout of the card's repository, or null when it has none. */
+  repoOf(card: Card): string | null {
     if (card.worktreePath && fs.existsSync(card.worktreePath)) {
       const m = mainCheckout(card.worktreePath);
       if (m) return m;
     }
     if (!card.repoPath) return null;
     return mainCheckout(path.resolve(expandHome(card.repoPath)));
+  }
+
+  /** The protected branches that apply to a card: its project's own list, else the settings' (card #122). */
+  private protectedFor(card: Card | null): string {
+    const app = card?.appId ? this.ctx.service.listApps(true).find((a) => a.id === card.appId) : null;
+    return configForApp(this.ctx.config, app).protectedBranches;
   }
 
   private slots(): SlotMap {
@@ -243,8 +252,10 @@ export class ProjectLifecycle {
   /**
    * The lock of "Em revisão": runs `check` in the card's worktree. A failure refuses the delivery and
    * the message goes back to the agent. On success, what the check left in build/dexm/ is attached.
+   * `merge` is the merge queue (card #122) running it on the card brought up to date with the base
+   * branch: the wording is about the merge, not about a delivery the agent just made.
    */
-  async check(cardId: number): Promise<CheckOutcome> {
+  async check(cardId: number, opts: { merge?: boolean } = {}): Promise<CheckOutcome> {
     const card = this.ctx.service.getCard(cardId);
     const wt = card.worktreePath;
     if (!wt || !fs.existsSync(wt)) return { ok: true, message: null };
@@ -252,10 +263,15 @@ export class ProjectLifecycle {
     try {
       contract = loadContract(wt);
     } catch (err) {
-      return { ok: false, message: `Entrega recusada: o \`.dexm/project.yml\` do worktree é inválido. ${(err as Error).message}\n\nCorrija o arquivo e entregue de novo.` };
+      return {
+        ok: false,
+        message: opts.merge
+          ? `O \`.dexm/project.yml\` do worktree é inválido. ${(err as Error).message}`
+          : `Entrega recusada: o \`.dexm/project.yml\` do worktree é inválido. ${(err as Error).message}\n\nCorrija o arquivo e entregue de novo.`,
+      };
     }
     if (!contract?.check) return { ok: true, message: null };
-    if (this.checking.has(cardId)) return { ok: false, message: 'O check deste card já está rodando. Espere ele terminar e entregue de novo.' };
+    if (this.checking.has(cardId)) return { ok: false, busy: true, message: 'O check deste card já está rodando. Espere ele terminar e entregue de novo.' };
     this.checking.add(cardId);
     try {
       const repo = mainCheckout(wt);
@@ -263,11 +279,16 @@ export class ProjectLifecycle {
       // build/dexm/ belongs to the Board: emptied before each check, so only this check's files are attached.
       fs.rmSync(out, { recursive: true, force: true });
       const env = this.env(contract, card, wt, repo);
-      this.ctx.service.addComment(cardId, { author: 'system', bodyMd: `O Board está rodando o check do projeto (\`${contract.check}\`) antes de aceitar a entrega.` });
+      this.ctx.service.addComment(cardId, {
+        author: 'system',
+        bodyMd: `O Board está rodando o check do projeto (\`${contract.check}\`) ${opts.merge ? 'antes do merge, com a branch atualizada com a base' : 'antes de aceitar a entrega'}.`,
+      });
       const r = await runScript(contract.check, { cwd: wt, env, timeoutMs: contract.check_timeout * MIN, logFile: this.logFile(cardId, 'check') });
       this.event(cardId, 'project_check', { ok: r.ok, code: r.code, ms: r.ms });
       const text = describeResult(`O check do projeto (\`${contract.check}\`)`, r);
       if (!r.ok) {
+        // The merge queue reports the failure itself (it sends the card back to the agent with this text).
+        if (opts.merge) return { ok: false, message: text };
         this.comment(cardId, `${text}\n\nA entrega foi recusada e o card continua com o agente.`);
         return { ok: false, message: `Entrega recusada: ${text}\n\nCorrija o problema, rode o check de novo e entregue outra vez com card_submit_for_review.` };
       }
@@ -326,6 +347,35 @@ export class ProjectLifecycle {
     if (others.length) parts.push(`Arquivos (também nos links do card):\n${others.join('\n')}`);
     if (files.length >= MAX_ATTACHMENTS) parts.push(`_Só os primeiros ${MAX_ATTACHMENTS} arquivos foram anexados._`);
     return parts.join('\n\n');
+  }
+
+  // ---------- ship (merge queue, card #122) ----------
+
+  /**
+   * Runs the contract's `ship` in the card's worktree, after the merge queue merged its PR: the
+   * deploy tasks that do not fit in the CI. `text` is the result for the card; null when the
+   * repository has no `ship`. A failure does not undo the merge (it is already on the base branch).
+   */
+  async ship(cardId: number): Promise<{ ok: boolean; text: string | null }> {
+    const card = this.ctx.service.getCard(cardId);
+    const wt = card.worktreePath;
+    if (!wt || !fs.existsSync(wt)) return { ok: true, text: null };
+    let contract: ProjectContract | null;
+    try {
+      contract = loadContract(wt);
+    } catch (err) {
+      return { ok: false, text: `O \`.dexm/project.yml\` do worktree é inválido; o ship não rodou. ${(err as Error).message}` };
+    }
+    if (!contract?.ship) return { ok: true, text: null };
+    let env: Record<string, string>;
+    try {
+      env = this.env(contract, card, wt, mainCheckout(wt));
+    } catch (err) {
+      return { ok: false, text: `O ship do projeto não rodou: ${(err as Error).message}` };
+    }
+    const r = await runScript(contract.ship, { cwd: wt, env, timeoutMs: SCRIPT_TIMEOUT_MS, logFile: this.logFile(cardId, 'ship') });
+    this.event(cardId, 'project_ship', { ok: r.ok, code: r.code, ms: r.ms });
+    return { ok: r.ok, text: describeResult(`O ship do projeto (\`${contract.ship}\`)`, r) };
   }
 
   // ---------- preview ("Testar") ----------
@@ -544,7 +594,7 @@ export class ProjectLifecycle {
       }
       lines.push(describeResult(`O teardown (\`${contract.teardown}\`)`, r));
     }
-    const removed = removeWorktree(repo, wt, card.branch, this.ctx.config.protectedBranches, card.baseBranch || this.ctx.config.defaultBaseBranch);
+    const removed = removeWorktree(repo, wt, card.branch, this.protectedFor(card), card.baseBranch || this.ctx.config.defaultBaseBranch);
     lines.push(...removed.notes);
     this.ctx.service.setRunFields(cardId, {
       ...(removed.worktreeGone ? { worktreePath: null } : {}),
@@ -608,7 +658,7 @@ export class ProjectLifecycle {
       const c = this.ctx.service.getCard(id);
       if (c.worktreePath) byPath.set(path.resolve(c.worktreePath), c);
     }
-    const isProtected = (b: string) => protectedBranchList(this.ctx.config.protectedBranches).some((p) => (p.endsWith('*') ? b.startsWith(p.slice(0, -1)) : b === p));
+    const isProtected = (b: string, card?: Card) => protectedBranchList(this.protectedFor(card ?? null)).some((p) => (p.endsWith('*') ? b.startsWith(p.slice(0, -1)) : b === p));
     for (const repo of this.sweepRepos()) {
       git(repo, ['fetch', '--quiet', '--prune', 'origin']);
       git(repo, ['worktree', 'prune']);
@@ -616,7 +666,7 @@ export class ProjectLifecycle {
       if (!base) continue;
       const [, ...worktrees] = listWorktrees(repo);
       for (const wt of worktrees) {
-        if (!wt.branch || wt.branch === base || isProtected(wt.branch)) continue;
+        if (!wt.branch || wt.branch === base || isProtected(wt.branch, byPath.get(path.resolve(wt.path)))) continue;
         if (!fs.existsSync(wt.path)) continue;
         if (!git(repo, ['merge-base', '--is-ancestor', `refs/heads/${wt.branch}`, `refs/remotes/origin/${base}`]).ok) continue;
         const card = byPath.get(path.resolve(wt.path));

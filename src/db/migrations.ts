@@ -422,4 +422,14 @@ CREATE TABLE merge_queue (
 CREATE INDEX merge_queue_repo ON merge_queue(repo, enqueued_at, card_id);
 `,
   },
+  {
+    // Card that depends on another card (card #124, plan of card #116, 3.4): its worktree starts from
+    // the branch of card base_card_id and the merge queue only takes it after that card is done.
+    // NULL = the base is the repository's main branch, as always.
+    version: 22,
+    sql: `
+ALTER TABLE cards ADD COLUMN base_card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL;
+CREATE INDEX cards_base_card ON cards(base_card_id);
+`,
+  },
 ];

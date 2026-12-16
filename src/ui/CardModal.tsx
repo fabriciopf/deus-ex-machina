@@ -982,6 +982,28 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   onKeyDown={(e) => e.stopPropagation()}
                 />
               </div>
+              <div className="field">
+                <label htmlFor="f-base-card">{t('card.baseCard')}</label>
+                <input
+                  id="f-base-card"
+                  className="input"
+                  type="number"
+                  min={1}
+                  step={1}
+                  defaultValue={card.baseCardId ?? ''}
+                  placeholder={t('card.baseCardPlaceholder')}
+                  onBlur={(e) => {
+                    const v = e.target.value.trim() === '' ? null : Number(e.target.value);
+                    if (v !== card.baseCardId) void patch({ baseCardId: v });
+                  }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                />
+                <div className="muted small">
+                  {card.baseCard
+                    ? t('card.dependsOnDetail', { id: card.baseCard.id, title: card.baseCard.title, status: statusLabel(card.baseCard.status) })
+                    : t('card.baseCardHint')}
+                </div>
+              </div>
               {card.branch && (
                 <div className="muted small">
                   {t('card.branch')} <code>{card.branch}</code>

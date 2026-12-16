@@ -1,5 +1,5 @@
 /**
- * Which tests a publication runs (card #347, D138). The 15 integration files build real git
+ * Which tests a publication runs (card #347, D138). The 16 integration files build real git
  * repositories, push, or start and kill process trees: ~16 of the ~17 CPU minutes of the suite. A
  * batch that only changes the screen cannot break them (nothing outside src/ui imports src/ui), so it
  * runs only the vitest `unit` project. Any other file runs everything: running too little lets an
@@ -18,6 +18,7 @@ export const INTEGRATION_TESTS = [
   'hidden-console',
   'hooks',
   'mirror',
+  'project-lifecycle',
   'publish',
   'push-guard',
   'relaunch',

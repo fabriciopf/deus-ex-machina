@@ -224,7 +224,12 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
   });
   app.post('/api/project/sweep', async () => project().sweep());
 
-  app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => s.approve(num(req.params.id)));
+  // Approving goes through the merge queue when the card's project has autoMerge on (card #122).
+  app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => (ctx.mergeQueue ? ctx.mergeQueue.approve(num(req.params.id)) : s.approve(num(req.params.id))));
+  app.post<{ Params: Params }>('/api/cards/:id/merge-cancel', async (req) => {
+    if (!ctx.mergeQueue) throw new RuleError('merge_queue_off', 'A fila de merge não está ativa neste servidor.', 409);
+    return ctx.mergeQueue.cancel(num(req.params.id));
+  });
   app.post<{ Params: Params }>('/api/cards/:id/retry', async (req) => {
     const card = s.retry(num(req.params.id));
     ctx.runner?.nudge();

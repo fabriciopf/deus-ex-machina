@@ -17,6 +17,7 @@ import { MailWatcher } from './service/mail.js';
 import { AutomationEngine, automationsOf } from './service/automations.js';
 import { Publisher } from './publish/publisher.js';
 import { ProjectLifecycle } from './project/lifecycle.js';
+import { MergeQueue } from './project/merge-queue.js';
 import { SelfUpdater } from './publish/self-update.js';
 import { relaunch } from './publish/relaunch.js';
 import { claudeHomeDir } from './config.js';
@@ -118,6 +119,8 @@ async function start(args: string[]): Promise<void> {
   const selfUpdater = new SelfUpdater(ctx, publisher);
   const project = new ProjectLifecycle(ctx);
   ctx.project = project;
+  const mergeQueue = new MergeQueue(ctx);
+  ctx.mergeQueue = mergeQueue;
   ctx.selfUpdate = selfUpdater;
   const app = await buildApp(ctx, { allowAnyHost: !isLoopback });
   await app.listen({ port, host });
@@ -125,6 +128,7 @@ async function start(args: string[]): Promise<void> {
   publisher.startup();
   selfUpdater.schedule();
   project.start();
+  mergeQueue.start();
   const agenda = new AgendaWatcher(ctx);
   ctx.agenda = agenda;
   agenda.start();
@@ -149,6 +153,7 @@ async function start(args: string[]): Promise<void> {
     automationEngine.close();
     selfUpdater.close();
     project.close();
+    mergeQueue.close();
     await runner.close();
     await app.close();
     ctx.db.close();

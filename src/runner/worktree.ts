@@ -16,6 +16,8 @@ export interface Workdir {
   worktreePath: string | null;
   /** Set when the default base branch was missing and another one was used. */
   baseNote: string | null;
+  /** True when this call created the worktree (the project's setup runs then, card #121). */
+  created: boolean;
   /** Set when the worktree's push lock (pre-push hook, D96) could not be installed: why. */
   guardNote: string | null;
 }
@@ -38,7 +40,7 @@ export function ensureWorkdir(card: Card, config: Config): Workdir {
   // The second push lock (D96), refreshed on every run so it follows the current push policy.
   const failed = area.worktreePath ? installPushGuard(area.worktreePath, card.id, config) : null;
   const guardNote = failed ? `A trava de push no git deste worktree (hook pre-push) não foi instalada: ${failed}. Nesta execução só a trava do agente vale.` : null;
-  const common = { branch: area.branch, worktreePath: area.worktreePath, baseNote: area.baseNote, guardNote };
+  const common = { branch: area.branch, worktreePath: area.worktreePath, baseNote: area.baseNote, guardNote, created: area.created };
   if (!workspace) return { cwd: area.dir, workArea: area.dir, addDirs: [], ...common };
   const addDirs = area.worktreePath ? [area.worktreePath] : [];
   return { cwd: workspace, workArea: area.dir, addDirs, ...common };
@@ -67,12 +69,16 @@ export function slugify(text: string, max = 40): string {
  * Where the card's work happens. With a repo: a dedicated git worktree on branch cb/<id>-<slug>,
  * never the main checkout. Without a repo: the workspace, or ~/.dexm/work/<id> without one.
  */
-function prepareArea(card: Card, config: Config, workspace: string | null): { dir: string; branch: string | null; worktreePath: string | null; baseNote: string | null } {
+function prepareArea(
+  card: Card,
+  config: Config,
+  workspace: string | null,
+): { dir: string; branch: string | null; worktreePath: string | null; baseNote: string | null; created: boolean } {
   if (!card.repoPath) {
-    if (workspace) return { dir: workspace, branch: null, worktreePath: null, baseNote: null };
+    if (workspace) return { dir: workspace, branch: null, worktreePath: null, baseNote: null, created: false };
     const dir = path.join(paths.work(), String(card.id));
     fs.mkdirSync(dir, { recursive: true });
-    return { dir, branch: null, worktreePath: null, baseNote: null };
+    return { dir, branch: null, worktreePath: null, baseNote: null, created: false };
   }
 
   const repoInput = path.resolve(expandHome(card.repoPath));
@@ -82,7 +88,7 @@ function prepareArea(card: Card, config: Config, workspace: string | null): { di
   const repo = path.resolve(top.out);
 
   if (card.worktreePath && fs.existsSync(card.worktreePath)) {
-    return { dir: card.worktreePath, branch: card.branch, worktreePath: card.worktreePath, baseNote: null };
+    return { dir: card.worktreePath, branch: card.branch, worktreePath: card.worktreePath, baseNote: null, created: false };
   }
 
   let branch = card.branch;
@@ -118,7 +124,7 @@ function prepareArea(card: Card, config: Config, workspace: string | null): { di
     r = git(repo, ['-c', 'core.symlinks=false', ...(created ? ['worktree', 'add', worktreePath, branch] : addArgs)]);
   }
   if (!r.ok) throw new WorkdirError(`Não consegui criar o worktree em ${worktreePath}: ${r.out}`);
-  return { dir: worktreePath, branch, worktreePath, baseNote };
+  return { dir: worktreePath, branch, worktreePath, baseNote, created: true };
 }
 
 /** The ref a branch name resolves to in the repo: the local branch, else origin's, else null. */

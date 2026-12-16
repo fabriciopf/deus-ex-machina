@@ -275,6 +275,8 @@ export const paths = {
   hooks: () => path.join(boardHome(), 'hooks'),
   backups: () => path.join(boardHome(), 'backups'),
   images: () => path.join(boardHome(), 'images'),
+  /** Files the project's check leaves for a card, other than images (card #121). */
+  attachments: () => path.join(boardHome(), 'attachments'),
 };
 
 export function ensureBoardHome(): void {

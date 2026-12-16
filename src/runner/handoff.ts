@@ -57,6 +57,16 @@ function capStat(text: string): string {
 }
 
 /**
+ * What the handoff compares the branch against: the branch of the card it depends on while that card is
+ * not done (card #124, the dependent started from it), else the card's base branch or the default one.
+ */
+export function handoffBase(card: Pick<Card, 'baseBranch' | 'baseCard'>, defaultBase: string): string {
+  const dep = card.baseCard;
+  if (dep?.branch && dep.status !== 'done') return dep.branch;
+  return card.baseBranch || defaultBase;
+}
+
+/**
  * The git part of the handoff: the branch's commits and diffstat against its base, and what is left
  * uncommitted. Null when the folder is not a git checkout. A failing command leaves its part empty.
  */

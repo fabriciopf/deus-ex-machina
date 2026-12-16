@@ -9,7 +9,7 @@ import { githubSlug } from '../publish/mirror.js';
 import { deleteEntry, getEntry, hasEntry, insertEntry, listEntries, updateEntry } from '../service/merge-store.js';
 import { RuleError } from '../service/rules.js';
 import { PRODUCT_NAME } from '../shared/brand.js';
-import type { App, Card, MergeStep } from '../shared/domain.js';
+import type { App, BaseCardRef, Card, MergeStep } from '../shared/domain.js';
 import { mainCheckout } from './lifecycle.js';
 
 /**
@@ -28,6 +28,12 @@ import { mainCheckout } from './lifecycle.js';
  * What is not the work's fault (no `gh`, a refused push, a PR GitHub will not merge) leaves the card in
  * "Em revisão" with the reason, to approve again once it is fixed. Every step is safe to repeat: a
  * restart resumes the queue, and approving a card whose PR is already merged goes straight to `ship`.
+ *
+ * A card that depends on another (card #124, `baseCardId`) is approved and queued like any other, but the
+ * queue does not take it until the card it depends on is done: it waits, with the reason on its entry.
+ * When that card is done, the cards that depend on it and are not in the queue receive `git merge
+ * origin/<base>` (a conflict sends them back to the agent); the ones in the queue get the same merge as
+ * the first step of their own turn, which also sends a conflict back to the agent.
  */
 
 export interface ExecResult {
@@ -182,6 +188,7 @@ export type MergePlan = { kind: 'off' } | { kind: 'skip'; why: string } | { kind
 export class MergeQueue {
   private working = new Set<string>();
   private closed = false;
+  private unsubscribe: (() => void) | null = null;
   private exec: Exec;
   private o: typeof DEFAULTS;
 
@@ -206,10 +213,19 @@ export class MergeQueue {
       if (e.state === 'running') updateEntry(db, e.cardId, { state: 'queued', step: null, detail: 'Retomando depois de reiniciar o Board', startedAt: null });
     }
     for (const repo of new Set(entries.map((e) => e.repo))) void this.pump(repo);
+    // A card that others depend on is done: they may go on (card #124). Any way of finishing counts, the queue's or a manual one.
+    this.unsubscribe?.();
+    this.unsubscribe = this.ctx.bus.subscribe((msg) => {
+      if (msg.type !== 'card.changed' || msg.cardId === undefined) return;
+      if (msg.data?.to !== 'done' || msg.data?.from === 'done') return;
+      void this.onCardDone(msg.cardId);
+    });
   }
 
   close(): void {
     this.closed = true;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
   }
 
   // ---------- approval ----------
@@ -247,9 +263,12 @@ export class MergeQueue {
     service.recordEvent(cardId, 'approved', { queued: true }, 'user');
     insertEntry(db, cardId, plan.repo);
     const info = service.getCard(cardId).mergeQueue;
+    const blocker = this.blocker(cardId);
     service.addComment(cardId, {
       author: 'system',
-      bodyMd: `Aprovado. O card entrou na fila de merge${info ? ` (posição ${info.position} de ${info.total})` : ''}: a fila trabalha num card por vez neste repositório, atualiza a branch com a base, roda o check, abre o PR, espera o CI e faz o merge.`,
+      bodyMd:
+        `Aprovado. O card entrou na fila de merge${info ? ` (posição ${info.position} de ${info.total})` : ''}: a fila trabalha num card por vez neste repositório, atualiza a branch com a base, roda o check, abre o PR, espera o CI e faz o merge.` +
+        (blocker ? `\n\nEste card depende do card #${blocker.id} (${blocker.title}): a fila só o pega depois que o #${blocker.id} estiver concluído.` : ''),
     });
     this.changed(cardId);
     void this.pump(plan.repo);
@@ -295,6 +314,16 @@ export class MergeQueue {
     }
   }
 
+  /** The card this one depends on while that card is not done (card #124); null when nothing holds it back. */
+  private blocker(cardId: number): BaseCardRef | null {
+    try {
+      const base = this.ctx.service.getCard(cardId).baseCard;
+      return base && base.status !== 'done' ? base : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** One card at a time per repository: this loop is the only worker of its repository. */
   private async pump(repo: string): Promise<void> {
     if (this.closed || this.working.has(repo)) return;
@@ -302,13 +331,101 @@ export class MergeQueue {
     try {
       for (;;) {
         if (this.closed) return;
-        const next = listEntries(this.ctx.db).find((e) => e.repo === repo);
+        const entries = listEntries(this.ctx.db).filter((e) => e.repo === repo);
+        // The first card that is not waiting for the card it depends on; the others say what they wait for.
+        let next: (typeof entries)[number] | undefined;
+        for (const e of entries) {
+          const blocker = this.blocker(e.cardId);
+          if (!blocker) {
+            next ??= e;
+            continue;
+          }
+          const detail = `Esperando o card #${blocker.id} ser concluído (mesclado)`;
+          if (e.detail !== detail) {
+            updateEntry(this.ctx.db, e.cardId, { detail });
+            this.changed(e.cardId);
+          }
+        }
         if (!next) return;
         await this.process(next.cardId);
       }
     } finally {
       this.working.delete(repo);
     }
+  }
+
+  // ---------- cards that depend on a card (card #124) ----------
+
+  /** A card is done: the queue looks at who was waiting for it, and brings the others up to date with the base. */
+  private async onCardDone(cardId: number): Promise<void> {
+    if (this.closed) return;
+    for (const repo of new Set(listEntries(this.ctx.db).map((e) => e.repo))) void this.pump(repo);
+    let dependents: Card[];
+    try {
+      dependents = this.ctx.service.dependentsOf(cardId);
+    } catch {
+      return;
+    }
+    for (const dep of dependents) {
+      if (this.closed) return;
+      try {
+        await this.updateDependent(dep, cardId);
+      } catch (err) {
+        this.note(dep.id, `Não consegui atualizar este card com a base depois que o #${cardId} foi concluído: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * `git merge origin/<base>` into a dependent that is not in the queue (the ones in it get the same merge
+   * as their first step). Leaves alone what is running, queued, done or without a worktree; a conflict sends
+   * a card in "Em revisão" back to the agent, and is only told on any other card.
+   */
+  private async updateDependent(card: Card, baseId: number): Promise<void> {
+    const { service, db, config } = this.ctx;
+    if (card.status === 'done' || hasEntry(db, card.id)) return;
+    const wt = card.worktreePath;
+    const branch = card.branch;
+    if (!wt || !branch || !fs.existsSync(wt)) return;
+    if (service.hasRunningExecution(card.id)) return;
+    const repo = mainCheckout(wt);
+    if (!repo || samePath(repo, wt)) return;
+    const app = card.appId ? service.listApps(true).find((a) => a.id === card.appId) : null;
+    const effective = configForApp(config, app);
+    if (isProtected(branch, protectedBranchList(effective.protectedBranches))) return;
+    const fetched = await this.git(repo, ['fetch', '--quiet', 'origin']);
+    if (fetched.code !== 0) throw new Error(`git fetch falhou:${fence(text(fetched))}`);
+    const base = await this.baseOf(repo, card.baseBranch || config.defaultBaseBranch);
+    if (!base) throw new Error('não achei a branch base no `origin`');
+    const ref = `refs/remotes/origin/${base}`;
+    if (await this.isAncestor(wt, ref, 'HEAD')) return;
+    const status = await this.git(wt, ['status', '--porcelain']);
+    if (status.code !== 0 || status.stdout.trim()) {
+      this.note(card.id, `O card #${baseId} foi concluído, mas o worktree tem alterações não commitadas, então não o atualizei com \`origin/${base}\`. A fila faz isso ao aprovar o card.`);
+      return;
+    }
+    const merge = await this.git(wt, ['merge', '--no-edit', '-m', `Merge origin/${base} into ${branch}`, ref], await this.identity(wt));
+    if (merge.code === 0) {
+      service.recordEvent(card.id, 'base_merged', { baseCardId: baseId, base }, 'system');
+      this.note(card.id, `O card #${baseId}, de que este depende, foi concluído: a branch \`${branch}\` recebeu \`git merge origin/${base}\` (merge commit, sem rebase).`);
+      this.changed(card.id);
+      return;
+    }
+    const conflicts = (await this.git(wt, ['diff', '--name-only', '--diff-filter=U'])).stdout.split('\n').filter(Boolean);
+    await this.git(wt, ['merge', '--abort']);
+    if (!conflicts.length) throw new Error(`\`git merge origin/${base}\` falhou sem conflito de arquivos:${fence(text(merge))}`);
+    const out: Outcome = {
+      kind: 'agent',
+      task: `Resolver conflito com a ${base}`,
+      why: `o card #${baseId}, de que este depende, foi concluído e o merge de \`origin/${base}\` na branch deu conflito em ${conflicts.map((f) => `\`${f}\``).join(', ')}`,
+      instructions: `No worktree do card, rode \`git merge origin/${base}\`, resolva os conflitos mantendo a intenção das duas mudanças, rode o check do projeto, faça o commit do merge e entregue de novo com card_submit_for_review. Marque o item do checklist ao terminar. A fila abortou o merge: o worktree está limpo.`,
+      log: text(merge),
+    };
+    if (card.status === 'review') {
+      this.settle(card.id, out);
+      return;
+    }
+    this.note(card.id, `O card #${baseId}, de que este depende, foi concluído, mas \`git merge origin/${base}\` deu conflito em ${conflicts.map((f) => `\`${f}\``).join(', ')}. Nada foi alterado no worktree; resolva o conflito antes de entregar o card.`);
   }
 
   private async process(cardId: number): Promise<void> {

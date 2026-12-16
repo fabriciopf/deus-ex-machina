@@ -2482,6 +2482,12 @@ html[data-busy] body::before {
   border-color: var(--accent);
 }
 
+.badge.depends-badge {
+  border-style: dashed;
+}
+.badge.depends-badge.met {
+  opacity: 0.6;
+}
 .badge.merge-badge {
   border-color: var(--accent);
 }

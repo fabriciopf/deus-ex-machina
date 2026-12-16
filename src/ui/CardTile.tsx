@@ -156,6 +156,14 @@ export const CardTile = forwardRef<HTMLDivElement, Props>(function CardTile(
         )}
         {card.dueDate && <span className={'badge' + (overdue ? ' overdue' : '')}>⏱ {fmtDate(card.dueDate, false).slice(0, 5)}</span>}
         {pr && <span className="badge">PR</span>}
+        {card.baseCard && (
+          <span
+            className={'badge depends-badge' + (card.baseCard.status === 'done' ? ' met' : '')}
+            title={t('board.tile.dependsOnTitle', { id: card.baseCard.id, title: card.baseCard.title, status: statusLabel(card.baseCard.status) })}
+          >
+            {t('board.tile.dependsOn', { id: card.baseCard.id })}
+          </span>
+        )}
         {card.mergeQueue && (
           <span className="badge merge-badge" title={t('board.tile.mergeQueueTitle', { position: card.mergeQueue.position, total: card.mergeQueue.total })}>
             {t('board.tile.mergeQueue', { position: card.mergeQueue.position, total: card.mergeQueue.total })}

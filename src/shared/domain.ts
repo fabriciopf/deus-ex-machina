@@ -505,6 +505,10 @@ export interface Card {
   origin: Origin;
   repoPath: string | null;
   baseBranch: string | null;
+  /** Card this one depends on (card #124): the worktree starts from its branch and the merge waits for it. Null = the base branch. */
+  baseCardId: number | null;
+  /** The card above, as the card and its tile show it; null/absent when the card depends on none. */
+  baseCard?: BaseCardRef | null;
   branch: string | null;
   worktreePath: string | null;
   permissionMode: PermissionMode | null;
@@ -553,6 +557,12 @@ export interface CardRef {
   id: number;
   title: string;
   status: Status;
+}
+
+/** The card another one depends on (card #124): its branch is where the dependent starts from. */
+export interface BaseCardRef extends CardRef {
+  branch: string | null;
+  worktreePath: string | null;
 }
 
 /** Card as shown on the board: the card plus the counters its cover needs. */

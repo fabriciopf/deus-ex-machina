@@ -132,6 +132,8 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
       ...(c.model ? { model: c.model } : {}),
       ...(c.effort ? { effort: c.effort } : {}),
       ...(c.agent ? { agent: c.agent } : {}),
+      // Only when the card depends on another (card #124).
+      ...(c.baseCardId ? { baseCardId: c.baseCardId, baseCardStatus: c.baseCard?.status ?? null } : {}),
     };
   };
 
@@ -293,6 +295,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
         agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
+        baseCardId: z.number().int().positive().nullable().optional().describe('Card de que este depende (ex.: uma fase que continua a anterior): o worktree nasce da branch dele e o merge só acontece depois que ele estiver concluído; null = a branch principal'),
       },
     },
     (args) =>
@@ -313,6 +316,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
             model: args.model,
             effort: args.effort,
             agent: args.agent,
+            baseCardId: args.baseCardId,
           },
           'claude',
           'mcp',
@@ -328,7 +332,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     'card_update',
     {
       description:
-        'Edita título, descrição, prioridade, prazo, projeto, pasta do repositório (repoPath), repositórios relacionados, labels, modelo, effort ou agente de um card. O dono não: só o usuário o troca, à mão.',
+        'Edita título, descrição, prioridade, prazo, projeto, pasta do repositório (repoPath), repositórios relacionados, labels, modelo, effort, agente ou card base (baseCardId) de um card. O dono não: só o usuário o troca, à mão.',
       inputSchema: {
         id: cardIdArg,
         title: z.string().optional(),
@@ -353,6 +357,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
         agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
+        baseCardId: z.number().int().positive().nullable().optional().describe('Card de que este depende (ex.: uma fase que continua a anterior): o worktree nasce da branch dele e o merge só acontece depois que ele estiver concluído; null = a branch principal'),
       },
     },
     (args) =>
@@ -376,6 +381,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
             model: args.model,
             effort: args.effort,
             agent: args.agent,
+            baseCardId: args.baseCardId,
           },
           'claude',
         );

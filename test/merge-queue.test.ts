@@ -158,11 +158,12 @@ function fixture(opts: { autoMerge?: boolean } = {}): Fixture {
 }
 
 /** A card in review with its own worktree and one commit that adds `files` (or rewrites a.txt). */
-async function reviewCard(f: Fixture, files: Record<string, string>): Promise<Card> {
-  const card = ctx.service.createCard({ title: 'Feature', descriptionMd: '', status: 'review', repoPath: f.repo, appId: f.appId, labelIds: [], repositoryIds: [] } as any, 'user', 'manual');
+async function reviewCard(f: Fixture, files: Record<string, string>, base?: Card): Promise<Card> {
+  const card = ctx.service.createCard({ title: 'Feature', descriptionMd: '', status: 'review', repoPath: f.repo, appId: f.appId, labelIds: [], repositoryIds: [], baseCardId: base?.id ?? null } as any, 'user', 'manual');
   const branch = `cb/${card.id}-x`;
   const wt = path.join(tempDir('dexm-wt-'), `repo-cb-${card.id}`);
-  git(f.repo, 'worktree', 'add', '-q', '--no-track', '-b', branch, wt, 'origin/main');
+  // A card that depends on another starts from that card's branch (card #124).
+  git(f.repo, 'worktree', 'add', '-q', '--no-track', '-b', branch, wt, base?.branch ?? 'origin/main');
   ctx.service.setRunFields(card.id, { worktreePath: wt, branch });
   for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(wt, name), body);
   if (Object.keys(files).length) {
@@ -189,6 +190,8 @@ let url: string;
 
 beforeAll(async () => {
   project.start();
+  // As the CLI does: resumes the queue and listens for cards that finish (card #124).
+  queue.start();
   app = await buildApp(ctx, { serveUi: false });
   await app.listen({ port: 0, host: '127.0.0.1' });
   url = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;
@@ -520,5 +523,119 @@ describe('gh checks output', () => {
     expect(buckets?.map((c) => c.bucket)).toEqual(['pass', 'fail', 'fail', 'pending', 'skipping', 'pending']);
     expect(parseChecks('no checks reported')).toBeNull();
     expect(parseChecks('{"a":1}')).toBeNull();
+  });
+});
+
+describe('card that depends on another (card #124)', () => {
+  const info = (id: number) => infoOf(ctx.db, id);
+  const mergeOrder = (f: Fixture) => {
+    git(f.repo, 'fetch', '-q', 'origin');
+    return git(f.repo, 'log', '--first-parent', '--format=%s', 'origin/main').split('\n');
+  };
+
+  it('is approved first but only enters after the card it depends on is merged', async () => {
+    const f = fixture();
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const b = await reviewCard(f, { 'fB.txt': 'b\n' }, a);
+    // B starts with the code of A.
+    expect(fs.existsSync(path.join(b.worktreePath!, 'fA.txt'))).toBe(true);
+    expect(ctx.service.getCard(b.id).baseCard).toMatchObject({ id: a.id, status: 'review' });
+
+    queue.approve(b.id);
+    await until(() => !!info(b.id)?.detail);
+    // Waits, with the reason, and nothing of it reaches the origin.
+    expect(info(b.id)).toMatchObject({ state: 'queued', detail: expect.stringContaining(`Esperando o card #${a.id}`) });
+    expect(comments(b.id)).toMatch(new RegExp(`depende do card #${a.id}`));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fake.calls.some((c) => c.startsWith(f.slug) && c.includes(b.branch!))).toBe(false);
+    expect(status(b.id)).toBe('review');
+
+    queue.approve(a.id);
+    await until(() => status(a.id) === 'done' && status(b.id) === 'done');
+    // A's PR was merged before B's PR was even opened.
+    const order = fake.calls.filter((c) => c.startsWith(f.slug));
+    const aMerge = order.findIndex((c) => c.includes('pr merge'));
+    const bCreate = order.indexOf(`${f.slug}: pr create ${b.branch}`);
+    expect(aMerge).toBeGreaterThan(-1);
+    expect(bCreate).toBeGreaterThan(aMerge);
+    expect(mergeOrder(f).slice(0, 2)).toEqual([expect.stringMatching(/Merge pull request #\d+ from acme\/cb\/\d+-x/), expect.stringMatching(/Merge pull request #\d+ from acme\/cb\/\d+-x/)]);
+    expect(git(f.repo, 'show', 'origin/main:fA.txt')).toBe('a');
+    expect(git(f.repo, 'show', 'origin/main:fB.txt')).toBe('b');
+    // B's PR carries only B's change on top of the merged A: the base was up to date when it opened.
+    expect(mergeOrder(f)[0]).toContain(`${b.branch}`);
+  });
+
+  it('goes on when the card it depends on is done by hand, not through the queue', async () => {
+    const f = fixture();
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const b = await reviewCard(f, { 'fB.txt': 'b\n' }, a);
+    queue.approve(b.id);
+    await until(() => !!info(b.id)?.detail);
+    // A is not in the queue (it is approved by hand, as in a project that merges by itself).
+    ctx.service.approve(a.id);
+    await until(() => status(b.id) === 'done');
+    expect(git(f.repo, 'show', 'origin/main:fB.txt')).toBe('b');
+  });
+
+  it('a card with no dependency is not held back by one that waits', async () => {
+    const f = fixture();
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const b = await reviewCard(f, { 'fB.txt': 'b\n' }, a);
+    const c = await reviewCard(f, { 'fC.txt': 'c\n' });
+    queue.approve(b.id);
+    queue.approve(c.id);
+    // B is first in line but waits for A; C goes ahead of it.
+    await until(() => status(c.id) === 'done');
+    expect(status(b.id)).toBe('review');
+    expect(info(b.id)?.state).toBe('queued');
+    queue.approve(a.id);
+    await until(() => status(a.id) === 'done' && status(b.id) === 'done');
+    expect(git(f.repo, 'show', 'origin/main:fC.txt')).toBe('c');
+  });
+
+  it('when the card it depends on is merged, the dependents outside the queue get the base merged in', async () => {
+    const f = fixture();
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const c = await reviewCard(f, { 'fC.txt': 'c\n' }, a);
+    queue.approve(a.id);
+    await until(() => status(a.id) === 'done');
+    await until(() => ctx.service.getCardDetail(c.id).events.some((e) => e.type === 'base_merged'));
+    // C was never approved, yet its branch now holds origin/main (A's merge commit).
+    git(f.repo, 'fetch', '-q', 'origin');
+    expect(spawnSync('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { cwd: c.worktreePath!, encoding: 'utf8' }).status).toBe(0);
+    expect(comments(c.id)).toMatch(new RegExp(`card #${a.id}, de que este depende, foi concluído`));
+    expect(status(c.id)).toBe('review');
+    expect(git(c.worktreePath!, 'status', '--porcelain')).toBe('');
+  });
+
+  it('a conflict when the base is merged into a dependent in review sends it back to the agent', async () => {
+    const f = fixture();
+    const x = await reviewCard(f, { 'a.txt': 'versão X\n' });
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const c = await reviewCard(f, { 'a.txt': 'versão C\n' }, a);
+    queue.approve(x.id);
+    queue.approve(a.id);
+    await until(() => status(x.id) === 'done' && status(a.id) === 'done');
+    await until(() => status(c.id) === 'ready');
+    const back = ctx.service.getCard(c.id);
+    expect(back.nextPromptKind).toBe('merge');
+    expect(back.nextPrompt).toMatch(/Resolver conflito com a main/);
+    expect(back.nextPrompt).toMatch(/a\.txt/);
+    expect(comments(c.id)).toMatch(new RegExp(`o card #${a.id}, de que este depende, foi concluído e o merge`));
+    expect(ctx.service.getCardDetail(c.id).checklist.map((i) => i.text)).toContain('Resolver conflito com a main');
+    // The merge was aborted: the worktree is clean.
+    expect(git(back.worktreePath!, 'status', '--porcelain')).toBe('');
+  });
+
+  it('leaves a running dependent and one with uncommitted changes alone, telling the second', async () => {
+    const f = fixture();
+    const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+    const dirty = await reviewCard(f, { 'fD.txt': 'd\n' }, a);
+    fs.writeFileSync(path.join(dirty.worktreePath!, 'rascunho.txt'), 'sem commit\n');
+    queue.approve(a.id);
+    await until(() => status(a.id) === 'done');
+    await until(() => /alterações não commitadas/.test(comments(dirty.id)));
+    expect(fs.readFileSync(path.join(dirty.worktreePath!, 'rascunho.txt'), 'utf8')).toBe('sem commit\n');
+    expect(ctx.service.getCardDetail(dirty.id).events.some((e) => e.type === 'base_merged')).toBe(false);
   });
 });

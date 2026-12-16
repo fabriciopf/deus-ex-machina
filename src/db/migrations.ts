@@ -397,4 +397,29 @@ ALTER TABLE cards ADD COLUMN resume_mode TEXT;
 ALTER TABLE executions ADD COLUMN session_mode TEXT;
 `,
   },
+  {
+    // Merge queue on approval (card #122, plan of card #116, 2.2 item 4). Per project: auto_merge turns
+    // the queue on for its cards; pr_policy (NULL) and protected_branches ('') override the settings
+    // when set. merge_queue holds one row per approved card still on its way to the base branch, so a
+    // restart resumes the queue: 'running' rows go back to 'queued' and every step is safe to repeat.
+    version: 21,
+    sql: `
+ALTER TABLE apps ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN pr_policy TEXT;
+ALTER TABLE apps ADD COLUMN protected_branches TEXT NOT NULL DEFAULT '';
+CREATE TABLE merge_queue (
+  card_id INTEGER PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+  repo TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'queued',
+  step TEXT,
+  detail TEXT,
+  pr_url TEXT,
+  attempt INTEGER NOT NULL DEFAULT 1,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  enqueued_at TEXT NOT NULL,
+  started_at TEXT
+);
+CREATE INDEX merge_queue_repo ON merge_queue(repo, enqueued_at, card_id);
+`,
+  },
 ];

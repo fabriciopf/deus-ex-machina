@@ -494,7 +494,6 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   {project?.scripts.preview && (
                     <ActionButton
                       className="btn"
-                      busy={project.previewBusy}
                       busyLabel={t('card.previewStarting')}
                       title={project.preview ? t('card.previewSlot', { slot: project.preview.slot }) : t('card.previewHint')}
                       onAction={() => run(() => api.post(`/api/cards/${cardId}/preview`), t('card.previewStarted'))}

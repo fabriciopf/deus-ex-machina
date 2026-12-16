@@ -126,7 +126,11 @@ export class ProjectLifecycle {
   private cleaning = new Set<number>();
   private cleanedOnce = new Set<number>();
   private checking = new Set<number>();
-  private previewing = new Set<number>();
+  /** Cards whose preview is starting or running in this process, with the token of that run. */
+  private previewing = new Map<number, number>();
+  private previewToken = 0;
+  /** Cards between the "Testar" click and the start of their preview script. */
+  private starting = new Set<number>();
   private sweeping: Promise<SweepReport> | null = null;
 
   constructor(private ctx: AppContext) {}
@@ -328,7 +332,7 @@ export class ProjectLifecycle {
 
   info(cardId: number): ProjectInfo {
     const card = this.ctx.service.getCard(cardId);
-    const empty: ProjectInfo = { file: null, error: null, scripts: {}, previewSlots: null, preview: null, previewBusy: this.previewing.has(cardId) };
+    const empty: ProjectInfo = { file: null, error: null, scripts: {}, previewSlots: null, preview: null, previewBusy: this.starting.has(cardId) };
     let contract: ProjectContract | null;
     try {
       contract = this.contractOf(card);
@@ -365,7 +369,19 @@ export class ProjectLifecycle {
     }
     if (!contract) throw previewError('O repositório deste card não tem `.dexm/project.yml`.');
     if (!contract.preview) throw previewError('O `.dexm/project.yml` deste repositório não define `preview`.');
-    if (this.previewing.has(cardId)) throw previewError('O preview deste card já está subindo.');
+    // Taken before any await, so a second click cannot start another one. A preview that is already
+    // running (a dev server) is restarted: its process is stopped below.
+    if (this.starting.has(cardId)) throw previewError('O preview deste card já está subindo.');
+    this.starting.add(cardId);
+    try {
+      return await this.startPreview(card, wt, contract, contract.preview, ++this.previewToken);
+    } finally {
+      this.starting.delete(cardId);
+    }
+  }
+
+  private async startPreview(card: Card, wt: string, contract: ProjectContract, command: string, token: number): Promise<{ slot: number; replaced: number | null }> {
+    const cardId = card.id;
     const repo = mainCheckout(wt) ?? wt;
 
     const map = this.slots();
@@ -383,7 +399,6 @@ export class ProjectLifecycle {
     if (own?.pid) await stopScript(own.pid);
     if (replaced) await this.stopPreview(replaced, cardId);
 
-    this.previewing.add(cardId);
     const holder: SlotHolder = { cardId, pid: null, startedAt: new Date().toISOString() };
     list[slot] = holder;
     map[repo] = list;
@@ -393,16 +408,16 @@ export class ProjectLifecycle {
     try {
       env = this.env(contract, card, wt, repo);
     } catch (err) {
-      this.previewing.delete(cardId);
       throw previewError((err as Error).message);
     }
     const log = this.logFile(cardId, 'preview');
-    const run = startScript(contract.preview, { cwd: wt, env, logFile: log });
+    this.previewing.set(cardId, token);
+    const run = startScript(command, { cwd: wt, env, logFile: log });
     holder.pid = run.pid;
     this.updateHolder(repo, slot, holder);
     this.event(cardId, 'project_preview', { slot, replaced: replaced?.cardId ?? null });
     this.ctx.bus.publish({ type: 'card.changed', cardId, data: {} });
-    void run.done.then((r) => this.previewEnded(cardId, repo, slot, r, contract.preview!, log));
+    void run.done.then((r) => this.previewEnded(cardId, repo, slot, r, command, log, token));
     return { slot, replaced: replaced?.cardId ?? null };
   }
 
@@ -415,7 +430,9 @@ export class ProjectLifecycle {
     this.saveSlots(map);
   }
 
-  private previewEnded(cardId: number, repo: string, slot: number, r: ScriptResult, command: string, log: string): void {
+  private previewEnded(cardId: number, repo: string, slot: number, r: ScriptResult, command: string, log: string, token: number): void {
+    // A newer "Testar" of the same card replaced this run: its end says nothing about the new one.
+    if (this.previewing.get(cardId) !== token) return;
     this.previewing.delete(cardId);
     const map = this.slots();
     const holder = map[repo]?.[slot];

@@ -214,6 +214,31 @@ When a card's description is a list (with or without surrounding context), the f
 
 The original card waits in "Waiting on others", with its tasks and their status on the cover, and moves to "Done" by itself when you approve the last one. To keep a card whole, say so in its description; to turn the question off for every card, untick "Split a card with a list into tasks" in Settings.
 
+### Project contract (`.dexm/project.yml`)
+
+A repository can say, in a versioned file, how to set up, check, preview and tear down a card's work. The Board only runs the commands, so the same mechanism serves an Android app, a web app or a Node library. A repository without the file works exactly as before.
+
+```yaml
+# .dexm/project.yml
+setup:    scripts/dexm/setup.sh     # worktree created: copy local.properties, install dependencies
+check:    scripts/dexm/check.sh     # tests; the Board runs it before accepting a delivery
+preview:  scripts/dexm/preview.sh   # "Test" button of a card in review
+teardown: scripts/dexm/teardown.sh  # card done or archived: drop the card's data and apps
+ship:     scripts/dexm/ship.sh      # reserved for the merge queue (not run yet)
+preview_stop: scripts/dexm/stop.sh  # optional: brings a preview down when another card takes its slot
+preview_slots: 1                    # how many previews may stay up at once (default 1)
+check_timeout: 30                   # minutes before the check is stopped (default 30)
+env:                                # extra variables for every script
+  PORT_OFFSET: "{card.slot * 10}"
+```
+
+- **Commands** run with `sh -c` from the worktree root. Every one gets `CARD_ID`, `WORKTREE`, `BRANCH` and `SLOT` (the preview slot the card holds, `0` when none), plus the `env` entries. Values in `env` may use `{card.id}`, `{card.slot}`, `{card.branch}`, `{worktree}` and simple arithmetic with an integer (`{card.slot * 10}`, `{card.id + 1000}`). The file is a small subset of YAML: `key: value` lines, comments, quotes and the indented `env` map. The contract is read from the card's worktree, so a branch can change it.
+- **setup** runs when the runner creates the card's worktree. The result (and the output, on failure) goes to the card; a failing setup does not stop the run.
+- **check locks "In review":** `card_submit_for_review` runs it in the card's worktree. When it fails, the delivery is refused, the card stays with the agent and the tool reply carries the end of the output, so the agent fixes it and delivers again. `build/dexm/` belongs to the Board: it is emptied before the check, and what the check leaves there is attached to the card (images shown in the comment; other files such as a video copied to `~/.dexm/attachments/<card>/` and added as file links). A delivery the agent did not report (the run just ended) is not checked.
+- **"Test"** on a card in review runs `preview` in the background; the result arrives as a comment and the full log stays in `~/.dexm/runs/project-<card>-preview.log`. With all `preview_slots` taken, the oldest preview goes down: its process tree is stopped (a dev server, say) and `preview_stop` runs for that card, which gets a comment saying so.
+- **Done or archived:** `teardown` runs, the preview slot is released, the worktree is removed with `git worktree remove` (never forced: a worktree with uncommitted work stays, and the card says why), and the branch is deleted locally and on `origin` only when it is already in `origin/<base>`. The remote branch is deleted by the Board's own code; agents still cannot delete branches. A protected branch or the base itself is never deleted.
+- **Daily sweep:** once a day (the first one ten minutes after start; `POST /api/project/sweep` runs it now) the Board fetches each repository that has a contract (those of the projects and of the cards) and removes the worktrees whose branch is already in `origin`'s default branch, running their `teardown` first. It never touches the main checkout, protected branches, worktrees with uncommitted work, or worktrees of cards not done yet.
+
 ### Working on the Board itself
 
 With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.

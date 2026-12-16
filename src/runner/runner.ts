@@ -535,6 +535,12 @@ export class Runner implements RunnerControl {
     for (const note of [workdir.baseNote, workdir.guardNote]) {
       if (note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: note });
     }
+    // A worktree just created runs the project's setup (.dexm/project.yml, card #121). A failure is
+    // reported on the card and the run goes on: the agent can fix what the setup did not do.
+    if (workdir.created && workdir.worktreePath && this.ctx.project) {
+      const note = await this.ctx.project.setup(card, workdir.worktreePath, workdir.branch);
+      if (note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: note });
+    }
     // The card's agent (D92, D93, D125): Claude Code unless the card or the settings choose Antigravity CLI or Codex CLI.
     const agent = run.agent ?? resolveAgent(card, config);
     // A session only exists under the folder it started in, and only in the agent that started it.

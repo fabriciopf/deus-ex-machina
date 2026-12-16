@@ -210,6 +210,20 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
     return card;
   });
   app.post<{ Params: Params }>('/api/cards/:id/seen', async (req) => s.markSeen(num(req.params.id)));
+  // ---------- project contract (.dexm/project.yml, card #121) ----------
+
+  const project = () => {
+    if (!ctx.project) throw new RuleError('project_off', 'O contrato de projeto não está ativo neste servidor.', 409);
+    return ctx.project;
+  };
+  app.get<{ Params: Params }>('/api/cards/:id/project', async (req) => project().info(num(req.params.id)));
+  app.post<{ Params: Params }>('/api/cards/:id/preview', async (req) => {
+    const card = s.getCard(num(req.params.id));
+    if (card.status !== 'review') throw new RuleError('wrong_status', 'O "Testar" é para um card em "Em revisão".');
+    return project().preview(card.id);
+  });
+  app.post('/api/project/sweep', async () => project().sweep());
+
   app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => s.approve(num(req.params.id)));
   app.post<{ Params: Params }>('/api/cards/:id/retry', async (req) => {
     const card = s.retry(num(req.params.id));

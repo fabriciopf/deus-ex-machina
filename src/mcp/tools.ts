@@ -687,14 +687,18 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     'card_submit_for_review',
     {
       description:
-        'Entrega o trabalho: o card vai para "Em revisão" com o resumo. O resumo diz o que foi feito, onde está (arquivos, branch, links) e o que o usuário precisa conferir.',
+        'Entrega o trabalho: o card vai para "Em revisão" com o resumo. O resumo diz o que foi feito, onde está (arquivos, branch, links) e o que o usuário precisa conferir. ' +
+        'Se o repositório tiver .dexm/project.yml com check, o Board roda o check antes e recusa a entrega quando ele falha (a resposta traz a saída do erro).',
       inputSchema: { id: cardIdArg, summary: z.string().min(1) },
     },
     (args) =>
-      guard(() => {
+      guard(async () => {
         const id = resolveCardId(args.id);
         const unread = inboxBeforeEnding(id, 'card_submit_for_review');
         if (unread) return unread;
+        // "Em revisão" only with the project's check green (.dexm/project.yml, card #121).
+        const checked = ctx.project ? await ctx.project.check(id) : null;
+        if (checked && !checked.ok) return fail(checked.message ?? 'Entrega recusada pelo check do projeto.');
         const exec = ownExecution(id);
         s.addComment(id, { author: 'claude', bodyMd: args.summary, kind: 'run_summary', executionId: exec?.id ?? null });
         if (exec) ctx.db.prepare('UPDATE executions SET summary_md = ? WHERE id = ?').run(args.summary, exec.id);

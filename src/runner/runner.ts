@@ -16,7 +16,7 @@ import { isAlive, killTree, processStartTimes, spawnDetached } from './process.j
 import { buildSystemPrompt, buildUserPrompt, formatUserComments, splitCandidate, type PromptKind } from './prompt.js';
 import { applyEvent, emptyState, parseLine, type StreamState } from './stream.js';
 import { FileTail, readTail } from './tail.js';
-import { gitHandoff, useHandoff, type HandoffInfo } from './handoff.js';
+import { gitHandoff, handoffBase, useHandoff, type HandoffInfo } from './handoff.js';
 import { ensureWorkdir } from './worktree.js';
 import { installRunHooks } from './push-guard.js';
 import { boardEnvVars, CLI_NAME } from '../shared/brand.js';
@@ -581,7 +581,7 @@ export class Runner implements RunnerControl {
     if (resumeId && useHandoff(kind, card, config)) {
       handoff = {
         lastSummary: [...previousRuns].reverse().find((e) => e.summaryMd?.trim())?.summaryMd ?? null,
-        git: workdir.branch ? gitHandoff(workdir.workArea, card.baseBranch || config.defaultBaseBranch) : null,
+        git: workdir.branch ? gitHandoff(workdir.workArea, handoffBase(card, config.defaultBaseBranch)) : null,
       };
       resumeId = null;
     }

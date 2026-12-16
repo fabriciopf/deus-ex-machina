@@ -140,6 +140,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       dueDate: b.dueDate ?? null,
       repoPath: b.repoPath ?? null,
       baseBranch: b.baseBranch ?? null,
+      baseCardId: b.baseCardId ?? null,
       labelIds: Array.isArray(b.labelIds) ? b.labelIds.map(Number) : [],
       repositoryIds: Array.isArray(b.repositoryIds) ? b.repositoryIds.map(Number) : [],
     };

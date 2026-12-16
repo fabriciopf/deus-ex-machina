@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expandHome, paths, type Config } from '../config.js';
-import type { Card } from '../shared/domain.js';
+import type { BaseCardRef, Card } from '../shared/domain.js';
 import { installPushGuard } from './push-guard.js';
 
 export interface Workdir {
@@ -134,12 +134,42 @@ function branchRef(repo: string, name: string): string | null {
   return null;
 }
 
+/** True when `ancestor` is reachable from `descendant` (both refs of the repo). */
+function isAncestorRef(repo: string, ancestor: string, descendant: string): boolean {
+  return git(repo, ['merge-base', '--is-ancestor', ancestor, descendant]).ok;
+}
+
 /**
- * The base for a new card branch. A base set on the card is a deliberate choice: missing, it fails.
- * The default base ("main") does not exist in every repo (some have production and master), so when it
- * is missing the repo's own default branch (origin/HEAD) is used, then master, then main.
+ * The base for a new card branch. A card that depends on another (card #124) starts from that card's
+ * branch, so it begins with the code of the card it depends on; once that card is done and merged, the
+ * base is the repository's, which already holds it. A base set on the card is a deliberate choice:
+ * missing, it fails. The default base ("main") does not exist in every repo (some have production and
+ * master), so when it is missing the repo's own default branch (origin/HEAD) is used, then master, then main.
  */
-export function resolveBase(repo: string, card: Pick<Card, 'baseBranch'>, config: Pick<Config, 'defaultBaseBranch'>): { ref: string; note: string | null } {
+export function resolveBase(
+  repo: string,
+  card: Pick<Card, 'baseBranch'> & { baseCard?: Pick<BaseCardRef, 'id' | 'status' | 'branch'> | null },
+  config: Pick<Config, 'defaultBaseBranch'>,
+): { ref: string; note: string | null } {
+  const dep = card.baseCard;
+  if (dep) {
+    const own = dep.branch ? branchRef(repo, dep.branch) : null;
+    if (own) {
+      // A card that is done and whose branch is already in the base needs no special start.
+      const target = branchRef(repo, card.baseBranch || config.defaultBaseBranch);
+      const merged = dep.status === 'done' && !!target && isAncestorRef(repo, own, target);
+      if (!merged) return { ref: own, note: `O card depende do card #${dep.id}: o worktree partiu da branch dele (\`${own}\`), então já começa com o código dele.` };
+    } else if (dep.status !== 'done') {
+      throw new WorkdirError(
+        `O card depende do card #${dep.id}, que ainda não tem branch (não rodou). Rode o card #${dep.id} antes, ou troque o campo "Base" do card para a branch principal.`,
+      );
+    }
+    // Done and its branch is gone: the work is on the base branch.
+  }
+  return resolveRepoBase(repo, card, config);
+}
+
+function resolveRepoBase(repo: string, card: Pick<Card, 'baseBranch'>, config: Pick<Config, 'defaultBaseBranch'>): { ref: string; note: string | null } {
   const requested = card.baseBranch || config.defaultBaseBranch;
   const ref = branchRef(repo, requested);
   if (ref) return { ref, note: null };

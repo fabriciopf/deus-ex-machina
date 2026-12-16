@@ -29,6 +29,7 @@ import {
   type Card,
   type CardDetail,
   type CardLink,
+  type BaseCardRef,
   type CardRef,
   type CardSummary,
   type CardTokens,
@@ -89,6 +90,7 @@ export function rowToCard(r: Row, labelIds: number[] = [], repositoryIds: number
     origin: r.origin,
     repoPath: r.repo_path ?? null,
     baseBranch: r.base_branch ?? null,
+    baseCardId: r.base_card_id ?? null,
     branch: r.branch ?? null,
     worktreePath: r.worktree_path ?? null,
     permissionMode: r.permission_mode ?? null,
@@ -267,6 +269,8 @@ export interface CardInput {
   dueDate?: string | null;
   repoPath?: string | null;
   baseBranch?: string | null;
+  /** Card this one depends on (card #124); null = the base branch. */
+  baseCardId?: number | null;
   permissionMode?: PermissionMode | null;
   maxTurns?: number | null;
   model?: string | null;
@@ -292,6 +296,8 @@ export interface CardPatch {
   dueDate?: string | null;
   repoPath?: string | null;
   baseBranch?: string | null;
+  /** Card this one depends on (card #124); null = the base branch. */
+  baseCardId?: number | null;
   permissionMode?: PermissionMode | null;
   maxTurns?: number | null;
   model?: string | null;
@@ -314,6 +320,7 @@ const PATCH_COLUMNS: Record<keyof CardPatch, string> = {
   dueDate: 'due_date',
   repoPath: 'repo_path',
   baseBranch: 'base_branch',
+  baseCardId: 'base_card_id',
   permissionMode: 'permission_mode',
   maxTurns: 'max_turns',
   model: 'model',
@@ -623,7 +630,53 @@ export class BoardService {
   getCard(id: number): Card {
     const r = this.db.prepare('SELECT * FROM cards WHERE id = ?').get(id) as Row | undefined;
     if (!r) throw new RuleError('not_found', `Card ${id} não existe.`, 404);
-    return { ...rowToCard(r, this.labelIdsOf(id), this.repositoryIdsOf(id)), mergeQueue: infoOf(this.db, id) };
+    const card = rowToCard(r, this.labelIdsOf(id), this.repositoryIdsOf(id));
+    return { ...card, baseCard: this.baseCardsOf([card]).get(card.id) ?? null, mergeQueue: infoOf(this.db, id) };
+  }
+
+  /** The cards the given ones depend on (card #124), in one query: card id -> the card it depends on. */
+  private baseCardsOf(cards: Pick<Card, 'id' | 'baseCardId'>[]): Map<number, BaseCardRef> {
+    const out = new Map<number, BaseCardRef>();
+    const ids = [...new Set(cards.map((c) => c.baseCardId).filter((x): x is number => x != null))];
+    if (!ids.length) return out;
+    const rows = this.db
+      .prepare(`SELECT id, title, status, branch, worktree_path FROM cards WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as Row[];
+    const byId = new Map(rows.map((r) => [r.id as number, { id: r.id, title: r.title, status: r.status, branch: r.branch ?? null, worktreePath: r.worktree_path ?? null } as BaseCardRef]));
+    for (const c of cards) {
+      const base = c.baseCardId != null ? byId.get(c.baseCardId) : undefined;
+      if (base) out.set(c.id, base);
+    }
+    return out;
+  }
+
+  /** Cards that depend on the given one (card #124), the archived ones left out. */
+  dependentsOf(cardId: number): Card[] {
+    const rows = this.db.prepare('SELECT id FROM cards WHERE base_card_id = ? AND archived = 0 ORDER BY id').all(cardId) as Row[];
+    return rows.map((r) => this.getCard(r.id));
+  }
+
+  /**
+   * The card a new base would make this one depend on: it must exist, not be the card itself and not
+   * lead back to it (A -> B -> A). Returns the id, or null to depend on none.
+   */
+  private checkBaseCard(cardId: number | null, value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1) throw new RuleError('invalid_base_card', 'O card base precisa ser o número de um card.', 400);
+    if (!this.db.prepare('SELECT 1 FROM cards WHERE id = ?').get(n)) throw new RuleError('invalid_base_card', `O card base #${n} não existe.`, 400);
+    if (cardId !== null) {
+      const seen = new Set<number>();
+      for (let at: number | null = n; at !== null && !seen.has(at); ) {
+        if (at === cardId) {
+          throw new RuleError('invalid_base_card', at === n && n === cardId ? 'Um card não pode depender de si mesmo.' : `O card #${n} já depende deste card: a base formaria um ciclo.`, 400);
+        }
+        seen.add(at);
+        const next = this.db.prepare('SELECT base_card_id FROM cards WHERE id = ?').get(at) as Row | undefined;
+        at = next?.base_card_id ?? null;
+      }
+    }
+    return n;
   }
 
   hasRunningExecution(cardId: number): boolean {
@@ -694,12 +747,14 @@ export class BoardService {
     const tokens = this.tokensOf(rows.map((r) => r.id as number));
     const { subtasks, titles } = this.relatives(rows);
     const queued = allInfos(this.db);
+    const bases = this.baseCardsOf(rows.map((r) => ({ id: r.id as number, baseCardId: (r.base_card_id ?? null) as number | null })));
     return rows.map((r) => {
       const labelIds = r.label_ids ? String(r.label_ids).split(',').map(Number) : [];
       const repositoryIds = r.repository_ids ? String(r.repository_ids).split(',').map(Number) : [];
       const card = rowToCard(r, labelIds, repositoryIds);
       return {
         ...card,
+        baseCard: bases.get(card.id) ?? null,
         mergeQueue: queued.get(card.id) ?? null,
         checklist: items.get(card.id) ?? [],
         checklistDone: r.checklist_done,
@@ -850,6 +905,7 @@ export class BoardService {
       throw new RuleError('invalid_priority', 'Prioridade vai de 1 (alta) a 4 (baixa).', 400);
     }
     this.assertApp(input.appId);
+    const baseCardId = this.checkBaseCard(null, input.baseCardId);
     input = { ...input, model: checkModel(input.model), effort: checkEffort(input.effort), agent: checkAgent(input.agent), plugins: checkPlugins(input.plugins) };
     const now = nowIso();
     const r = this.db
@@ -890,6 +946,7 @@ export class BoardService {
         input.automationId ?? null,
       );
     const cardId = Number(r.lastInsertRowid);
+    if (baseCardId !== null) this.db.prepare('UPDATE cards SET base_card_id = ? WHERE id = ?').run(baseCardId, cardId);
     for (const labelId of input.labelIds ?? []) {
       this.db.prepare('INSERT OR IGNORE INTO card_labels (card_id, label_id) VALUES (?, ?)').run(cardId, labelId);
     }
@@ -992,6 +1049,10 @@ export class BoardService {
       }
       if (key === 'owner' && value !== 'user' && value !== 'claude') throw new RuleError('invalid_owner', 'Dono é "user" ou "claude".', 400);
       if (key === 'appId') this.assertApp(value as number | null);
+      if (key === 'baseCardId') {
+        if (hasEntry(this.db, id)) throw new RuleError('in_merge_queue', 'O card está na fila de merge. Cancele a fila antes de trocar o card base.');
+        value = this.checkBaseCard(id, value);
+      }
       if (key === 'model') value = checkModel(value as string | null);
       if (key === 'effort') value = checkEffort(value as string | null);
       if (key === 'agent') value = checkAgent(value as string | null);

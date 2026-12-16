@@ -12,6 +12,16 @@ import { Timeline } from './Timeline';
 import { CardLink } from './CardLink';
 import { opensElsewhere } from './card-url';
 
+/** What `GET /api/cards/:id/project` says about the card's `.dexm/project.yml` (card #121). */
+interface ProjectInfo {
+  file: string | null;
+  error: string | null;
+  scripts: Partial<Record<'setup' | 'check' | 'preview' | 'ship' | 'teardown', boolean>>;
+  previewSlots: number | null;
+  preview: { slot: number; running: boolean; startedAt: string } | null;
+  previewBusy: boolean;
+}
+
 const resumeLabel = (m: ResumeMode) => t(m === 'resume' ? 'card.resumeResume' : 'card.resumeHandoff');
 
 /** Settings the modal names in the "padrão" option of its selects. */
@@ -79,6 +89,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
     return () => window.clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [detail, setDetail] = useState<CardDetailResponse | null>(null);
+  const [project, setProject] = useState<ProjectInfo | null>(null);
   const [editingDesc, setEditingDesc] = useState(false);
   // Labels are created and recoloured right here, without the settings screen (card #53).
   const [labelForm, setLabelForm] = useState(false);
@@ -153,6 +164,12 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
         (d.card.repositoryIds ?? []).map((id) => repositoriesRef.current.find((r) => r.id === id)?.name ?? '').filter(Boolean),
       );
       setDetail(d);
+      // The "Testar" button only shows when the card's repository has a preview in .dexm/project.yml.
+      if (d.card.status === 'review' && d.card.worktreePath) {
+        api.get<ProjectInfo>(`/api/cards/${cardId}/project`).then(setProject, () => setProject(null));
+      } else {
+        setProject(null);
+      }
       setTitle(d.card.title);
       if (!editingDesc) setDesc(d.card.descriptionMd);
     } catch (err) {
@@ -474,6 +491,17 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   <button className="btn" onClick={() => setShowAdjust(!showAdjust)}>
                     {t('card.askChanges')}
                   </button>
+                  {project?.scripts.preview && (
+                    <ActionButton
+                      className="btn"
+                      busy={project.previewBusy}
+                      busyLabel={t('card.previewStarting')}
+                      title={project.preview ? t('card.previewSlot', { slot: project.preview.slot }) : t('card.previewHint')}
+                      onAction={() => run(() => api.post(`/api/cards/${cardId}/preview`), t('card.previewStarted'))}
+                    >
+                      {t('card.preview')}
+                    </ActionButton>
+                  )}
                 </>
               )}
               {failed && (

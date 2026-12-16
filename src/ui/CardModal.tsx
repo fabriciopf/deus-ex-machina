@@ -10,6 +10,7 @@ import { linkTarget, renderMarkdown, setCardLinks, setLinkContext } from './mark
 import { useImagePaste } from './paste-image';
 import { Timeline } from './Timeline';
 import { CardLink } from './CardLink';
+import { MergeQueueBox } from './MergeQueueBox';
 import { opensElsewhere } from './card-url';
 
 /** What `GET /api/cards/:id/project` says about the card's `.dexm/project.yml` (card #121). */
@@ -244,7 +245,24 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
       notify(err instanceof ApiError ? err.message : String(err), true);
     }
   };
-  const approve = () => track('approve', () => leaveColumn(() => api.post(`/api/cards/${cardId}/approve`), t('card.approved')));
+  // A project with the merge queue on keeps the approved card in review until the merge: the answer says so (card #122).
+  const approve = () =>
+    track('approve', async () => {
+      if (!detail) return;
+      const card = detail.card;
+      try {
+        const approved = await api.post<Card>(`/api/cards/${cardId}/approve`);
+        if (approved?.mergeQueue) {
+          notify(t('card.mergeQueued', { position: approved.mergeQueue.position }));
+          await load();
+        } else {
+          notify(t('card.approved'));
+          onLeftColumn(card);
+        }
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : String(err), true);
+      }
+    });
   const archive = () => leaveColumn(() => api.post(`/api/cards/${cardId}/archive`, { archived: true }), t('card.archived'));
 
   // Sending a comment or a reply, by Ctrl+Enter or by the button, lets go of the focus (card #176, D82):
@@ -285,7 +303,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
         e.preventDefault();
         setEditingDesc(true);
       }
-      if (e.key === 'a' && detail?.card.status === 'review' && settled) {
+      if (e.key === 'a' && detail?.card.status === 'review' && !detail.card.mergeQueue && settled) {
         e.preventDefault();
         void approve();
       }
@@ -462,6 +480,10 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
               </div>
             )}
 
+            {card.mergeQueue && (
+              <MergeQueueBox info={card.mergeQueue} onCancel={() => run(() => api.post(`/api/cards/${cardId}/merge-cancel`), t('card.merge.cancelAsked'))} />
+            )}
+
             <ActionGroup locked={!settled || isBusy('approve')}>
             <div className="actions">
               {['backlog', 'triage', 'waiting_third_party'].includes(card.status) && (
@@ -483,7 +505,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   </ActionButton>
                 </>
               )}
-              {card.status === 'review' && (
+              {card.status === 'review' && !card.mergeQueue && (
                 <>
                   <ActionButton className="btn ok" busy={isBusy('approve')} busyLabel={t('card.approving')} onAction={approve}>
                     {t('card.approve')} <span className="kbd">a</span>

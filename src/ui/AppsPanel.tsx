@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { App, AppCandidate } from '../shared/domain';
+import { PR_POLICIES, type App, type AppCandidate } from '../shared/domain';
 import { ActionButton } from './ActionButton';
 import { api } from './api';
 import { t } from './i18n';
@@ -11,11 +11,13 @@ function AppRow({ app, notify }: { app: App; notify: (msg: string, error?: boole
   const [name, setName] = useState(app.name);
   const [folder, setFolder] = useState(app.path ?? '');
   const [plugins, setPlugins] = useState(app.plugins ?? '');
+  const [protectedBranches, setProtectedBranches] = useState(app.protectedBranches ?? '');
   useEffect(() => setName(app.name), [app.name]);
   useEffect(() => setFolder(app.path ?? ''), [app.path]);
   useEffect(() => setPlugins(app.plugins ?? ''), [app.plugins]);
+  useEffect(() => setProtectedBranches(app.protectedBranches ?? ''), [app.protectedBranches]);
 
-  const save = (patch: Partial<Pick<App, 'name' | 'path' | 'color' | 'archived' | 'plugins'>>, undo?: () => void) =>
+  const save = (patch: Partial<Pick<App, 'name' | 'path' | 'color' | 'archived' | 'plugins' | 'autoMerge' | 'prPolicy' | 'protectedBranches'>>, undo?: () => void) =>
     api.patch(`/api/apps/${app.id}`, patch).catch((err) => {
       undo?.();
       notify(err.message, true);
@@ -54,6 +56,36 @@ function AppRow({ app, notify }: { app: App; notify: (msg: string, error?: boole
       <ActionButton className="btn small" busyLabel={app.archived ? t('settings.apps.reactivating') : t('settings.apps.archiving')} onAction={() => save({ archived: !app.archived })}>
         {app.archived ? t('settings.apps.reactivate') : t('settings.apps.archive')}
       </ActionButton>
+      {/* What the project's cards do with git (card #122): the merge queue on approval, and the push policy and protected branches over the Settings' ones. */}
+      <div className="app-git">
+        <label className="app-merge" title={t('settings.apps.autoMergeHint')}>
+          <input type="checkbox" checked={app.autoMerge} aria-label={t('settings.apps.autoMergeOf', { name: app.name })} onChange={(e) => void save({ autoMerge: e.target.checked })} />
+          {t('settings.apps.autoMerge')}
+        </label>
+        <select
+          className="input app-pr-policy"
+          value={app.prPolicy ?? ''}
+          aria-label={t('settings.apps.prPolicyOf', { name: app.name })}
+          title={t('settings.apps.prPolicyHint')}
+          onChange={(e) => void save({ prPolicy: (e.target.value || null) as App['prPolicy'] })}
+        >
+          <option value="">{t('settings.apps.prPolicyInherit')}</option>
+          {PR_POLICIES.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <input
+          className="input app-protected"
+          value={protectedBranches}
+          placeholder={t('settings.apps.protected')}
+          aria-label={t('settings.apps.protectedOf', { name: app.name })}
+          title={t('settings.apps.protectedHint')}
+          onChange={(e) => setProtectedBranches(e.target.value)}
+          onBlur={() => protectedBranches.trim() !== (app.protectedBranches ?? '') && void save({ protectedBranches: protectedBranches.trim() }, () => setProtectedBranches(app.protectedBranches ?? ''))}
+        />
+      </div>
     </div>
   );
 }

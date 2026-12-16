@@ -2417,6 +2417,75 @@ html[data-busy] body::before {
   min-width: 0;
 }
 
+/* Git of the project (card #122): merge queue on approval, push policy, protected branches. Its own line under the row. */
+.app-row .app-git {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding-left: 32px;
+}
+
+.app-row .app-merge {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.app-row .app-pr-policy {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+
+.app-row .app-protected {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+/* The merge queue box of a card in review (card #122): position, the steps and the one in progress. */
+.merge-box {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.merge-box .merge-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.merge-box .merge-steps li {
+  border: 1px solid var(--border, currentColor);
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  opacity: 0.55;
+}
+
+.merge-box .merge-steps li.done {
+  opacity: 0.85;
+}
+
+.merge-box .merge-steps li.current {
+  opacity: 1;
+  font-weight: 600;
+  border-color: var(--accent);
+}
+
+.badge.merge-badge {
+  border-color: var(--accent);
+}
+
 /* Suggestions: 4 children (kind, name, folder, button) in fixed tracks, so the columns line up. */
 .app-suggest {
   display: grid;

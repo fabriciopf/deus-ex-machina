@@ -17,6 +17,7 @@ export const INTEGRATION_TESTS = [
   'entrypoint',
   'hidden-console',
   'hooks',
+  'merge-queue',
   'mirror',
   'project-lifecycle',
   'publish',

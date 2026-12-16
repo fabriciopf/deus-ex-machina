@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { paths } from '../config.js';
+import { configForApp, paths } from '../config.js';
 import type { AppContext, RunnerControl } from '../context.js';
 import { nowIso } from '../db/index.js';
 import { AUTO_CONCURRENCY, STATUS_LABELS, UNLIMITED_CONCURRENCY, runLane, type AgentFallbackState, type AgentLimit, type AgentId, type AgentQuotaNote, type Card, type ConcurrencyInfo, type ExecutionStatus, type Status, type UsageSnapshot } from '../shared/domain.js';
@@ -523,7 +523,10 @@ export class Runner implements RunnerControl {
 
   private async execute(card: Card, run: ActiveRun, initialKind: PromptKind, nextPrompt: string | null): Promise<void> {
     let kind = initialKind;
-    const { config, db, service, bus } = this.ctx;
+    const { db, service, bus } = this.ctx;
+    // The project's own push policy and protected branches (card #122) over the settings: the prompt, the
+    // agent's deny rules and both git hooks below read the same values.
+    const config = configForApp(this.ctx.config, card.appId ? service.listApps(true).find((a) => a.id === card.appId) : null);
 
     let workdir;
     try {

@@ -112,21 +112,38 @@ describe('history of runs', () => {
 
 describe('hide done runs (card #474)', () => {
   const runs = [
-    { id: 1, cardStatus: 'done' as const },
-    { id: 2, cardStatus: 'review' as const },
-    { id: 3, cardStatus: null },
-    { id: 4, cardStatus: 'done' as const },
+    { id: 1, cardStatus: 'done' as const, cardArchived: false },
+    { id: 2, cardStatus: 'review' as const, cardArchived: false },
+    { id: 3, cardStatus: null, cardArchived: false },
+    { id: 4, cardStatus: 'done' as const, cardArchived: true },
+    { id: 5, cardStatus: 'backlog' as const, cardArchived: true },
+    { id: 6, cardStatus: 'review' as const, cardArchived: true },
   ];
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('hides only the runs whose card is done, and shows all when off', () => {
+  it('hides the runs whose card is done or archived, and shows all when off', () => {
     expect(visibleRuns(runs, true).map((r) => r.id)).toEqual([2, 3]);
-    expect(visibleRuns(runs, false).map((r) => r.id)).toEqual([1, 2, 3, 4]);
-    expect(isRunDone({ cardStatus: 'review' })).toBe(false);
-    expect(isRunDone({ cardStatus: null })).toBe(false);
+    expect(visibleRuns(runs, false).map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(isRunDone({ cardStatus: 'review', cardArchived: false })).toBe(false);
+    expect(isRunDone({ cardStatus: null, cardArchived: false })).toBe(false);
+  });
+
+  it('counts a card archived from any column as done (card #635)', () => {
+    expect(isRunDone({ cardStatus: 'backlog', cardArchived: true })).toBe(true);
+    expect(isRunDone({ cardStatus: 'review', cardArchived: true })).toBe(true);
+    expect(isRunDone({ cardStatus: 'waiting_user', cardArchived: true })).toBe(true);
+    expect(isRunDone({ cardStatus: 'done', cardArchived: true })).toBe(true);
+    expect(isRunDone({ cardStatus: null, cardArchived: true })).toBe(false);
+  });
+
+  it('says archived in the all-hidden message in the three languages (card #635)', async () => {
+    const { translate } = await import('../src/ui/i18n/index.js');
+    expect(translate('pt-BR', 'automations.history.allDone')).toContain('concluído ou arquivado');
+    expect(translate('en', 'automations.history.allDone')).toContain('done or archived');
+    expect(translate('es', 'automations.history.allDone')).toContain('concluida o archivada');
   });
 
   it('comes on by default and only a stored off turns it off', () => {

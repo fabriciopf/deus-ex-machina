@@ -347,13 +347,16 @@ export function readHideDoneRuns(): boolean {
   }
 }
 
-/** A run counts as done when its card is in Concluída, archived or not; a run without a card never is. */
-export function isRunDone(run: Pick<AutomationRun, 'cardStatus'>): boolean {
-  return run.cardStatus === 'done';
+/**
+ * A run counts as done when its card is in Concluída or archived from any column (card #635); a run without
+ * a card, or whose card was deleted, never is.
+ */
+export function isRunDone(run: Pick<AutomationRun, 'cardStatus' | 'cardArchived'>): boolean {
+  return run.cardStatus === 'done' || (run.cardStatus !== null && run.cardArchived);
 }
 
-/** The runs the history shows: all of them, or those whose card is not done yet. */
-export function visibleRuns<R extends Pick<AutomationRun, 'cardStatus'>>(runs: R[], hideDone: boolean): R[] {
+/** The runs the history shows: all of them, or those whose card is neither done nor archived. */
+export function visibleRuns<R extends Pick<AutomationRun, 'cardStatus' | 'cardArchived'>>(runs: R[], hideDone: boolean): R[] {
   return hideDone ? runs.filter((r) => !isRunDone(r)) : runs;
 }
 

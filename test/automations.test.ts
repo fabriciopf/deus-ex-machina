@@ -69,10 +69,10 @@ describe('reading a request in plain words, without Claude', () => {
   });
 
   it('splits the trigger from the instruction', () => {
-    const d = interpretLocally('Toda segunda às 9h, revise os PRs abertos do hdb e diga quais estão parados.')!;
+    const d = interpretLocally('Toda segunda às 9h, revise os PRs abertos do api e diga quais estão parados.')!;
     expect(d.trigger).toEqual({ kind: 'schedule', cron: '0 9 * * 1' });
-    expect(d.instruction).toBe('Revise os PRs abertos do hdb e diga quais estão parados.');
-    expect(d.name).toBe('Revise os PRs abertos do hdb e diga quais estão parados');
+    expect(d.instruction).toBe('Revise os PRs abertos do api e diga quais estão parados.');
+    expect(d.name).toBe('Revise os PRs abertos do api e diga quais estão parados');
   });
 
   it('turns "when an e-mail arrives" into a watch of Gmail, and a URL into a webhook', () => {

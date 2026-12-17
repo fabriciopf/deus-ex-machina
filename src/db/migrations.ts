@@ -262,7 +262,7 @@ WHERE cards.id = ranked.id;
   },
   {
     // Repositories a card is about (D70), many per card. Not the card's working folder (repo_path): a
-    // tag the user picks from a list managed in the settings, seeded with the three repos of the squad.
+    // tag the user picks from a list managed in the settings. A new board starts with none.
     version: 11,
     sql: `
 CREATE TABLE repositories (
@@ -274,7 +274,6 @@ CREATE TABLE card_repositories (
   repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
   PRIMARY KEY (card_id, repository_id)
 );
-INSERT INTO repositories (name) VALUES ('hdb'), ('ignite'), ('sms');
 `,
   },
   {
@@ -381,7 +380,7 @@ ALTER TABLE executions ADD COLUMN usage_shared INTEGER;
 `,
   },
   {
-    // Plugins of the runs per project and per card (D128): rules like `-vercel +ignite` over the
+    // Plugins of the runs per project and per card (D128): rules like `-vercel +toolkit` over the
     // settings' runPlugins. '' on a project and null on a card change nothing.
     version: 19,
     sql: `
@@ -396,6 +395,41 @@ ALTER TABLE cards ADD COLUMN plugins TEXT;
     sql: `
 ALTER TABLE cards ADD COLUMN resume_mode TEXT;
 ALTER TABLE executions ADD COLUMN session_mode TEXT;
+`,
+  },
+  {
+    // Merge queue on approval (card #122, plan of card #116, 2.2 item 4). Per project: auto_merge turns
+    // the queue on for its cards; pr_policy (NULL) and protected_branches ('') override the settings
+    // when set. merge_queue holds one row per approved card still on its way to the base branch, so a
+    // restart resumes the queue: 'running' rows go back to 'queued' and every step is safe to repeat.
+    version: 21,
+    sql: `
+ALTER TABLE apps ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN pr_policy TEXT;
+ALTER TABLE apps ADD COLUMN protected_branches TEXT NOT NULL DEFAULT '';
+CREATE TABLE merge_queue (
+  card_id INTEGER PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+  repo TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'queued',
+  step TEXT,
+  detail TEXT,
+  pr_url TEXT,
+  attempt INTEGER NOT NULL DEFAULT 1,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  enqueued_at TEXT NOT NULL,
+  started_at TEXT
+);
+CREATE INDEX merge_queue_repo ON merge_queue(repo, enqueued_at, card_id);
+`,
+  },
+  {
+    // Card that depends on another card (card #124, plan of card #116, 3.4): its worktree starts from
+    // the branch of card base_card_id and the merge queue only takes it after that card is done.
+    // NULL = the base is the repository's main branch, as always.
+    version: 22,
+    sql: `
+ALTER TABLE cards ADD COLUMN base_card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL;
+CREATE INDEX cards_base_card ON cards(base_card_id);
 `,
   },
 ];

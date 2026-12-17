@@ -140,7 +140,7 @@ export const CONCURRENCY_PRESETS: string[] = [AUTO_CONCURRENCY, '0', '1', '2', '
  */
 export type AgentConcurrencySetting = number | typeof AUTO_CONCURRENCY | typeof UNLIMITED_CONCURRENCY;
 export const ANTIGRAVITY_CONCURRENCY_PRESETS: string[] = [AUTO_CONCURRENCY, '0', '1', '2', '4', '8', UNLIMITED_CONCURRENCY];
-/** Codex CLI's choices (D125): no automatic mode, Codex reports no quota the Board can read. */
+/** Codex CLI's choices (D125): no automatic concurrency mode; quota windows are shown when its CLI reports them. */
 export const CODEX_CONCURRENCY_PRESETS: string[] = ['0', '1', '2', '4', '8', UNLIMITED_CONCURRENCY];
 /** Automatic by default since the review of card #198 (it used to be 2). */
 export const DEFAULT_ANTIGRAVITY_CONCURRENCY: AgentConcurrencySetting = AUTO_CONCURRENCY;
@@ -411,6 +411,14 @@ export interface CardLink {
   title?: string;
 }
 
+/** What a run may do with git remotes: nothing, push its own cb/* branch, or push and open a PR. */
+export const PR_POLICIES = ['none', 'push_branch', 'open_pr'] as const;
+export type PrPolicy = (typeof PR_POLICIES)[number];
+
+export function isPrPolicy(v: unknown): v is PrPolicy {
+  return typeof v === 'string' && (PR_POLICIES as readonly string[]).includes(v);
+}
+
 /** A product or project the task is about (e.g. "Conciliação bancária", "NFS-e", "Deus Ex Machina"). */
 export interface App {
   id: number;
@@ -420,8 +428,40 @@ export interface App {
   color: string;
   description: string;
   archived: boolean;
-  /** Plugin rules of the runs of this project's cards (D128), e.g. `+ignite`; '' = the settings decide. */
+  /** Plugin rules of the runs of this project's cards (D128), e.g. `+toolkit`; '' = the settings decide. */
   plugins: string;
+  /**
+   * Merge queue on approval (card #122): approving a card of this project queues it to be merged into
+   * the base branch by the Board, one card at a time per repository. Off by default; a project that
+   * does not turn it on (a work project with Jira, say) approves exactly as before.
+   */
+  autoMerge: boolean;
+  /** What the runs of this project's cards may do with git remotes; null = the settings decide. */
+  prPolicy: PrPolicy | null;
+  /** Branches no run of this project's cards pushes to, comma-separated; '' = the settings decide. */
+  protectedBranches: string;
+}
+
+/** The steps of the merge queue, in order (card #122). */
+export const MERGE_STEPS = ['sync', 'check', 'push', 'ci', 'merge', 'ship', 'cleanup'] as const;
+export type MergeStep = (typeof MERGE_STEPS)[number];
+
+/** Where an approved card is on its way to the base branch: shown on the card and on its tile. */
+export interface MergeQueueInfo {
+  /** 'queued' waits for the cards ahead; 'running' is the one the repository's queue is working on. */
+  state: 'queued' | 'running';
+  /** 1 = the card being merged (or the next one); counted among the cards queued for the same repository. */
+  position: number;
+  total: number;
+  step: MergeStep | null;
+  /** What the step is doing now, as free text (for example "2 de 3 checks passaram"). */
+  detail: string | null;
+  prUrl: string | null;
+  /** 1 on the first pass; more when the base branch moved and the card was brought up to date again. */
+  attempt: number;
+  cancelRequested: boolean;
+  /** When the card entered the queue. */
+  since: string;
 }
 
 /** A folder of the workspace that looks like an app and is not registered yet. */
@@ -437,7 +477,7 @@ export interface Label {
   color: string;
 }
 
-/** A repository a card is about (e.g. hdb, ignite, sms); a card can have several (D70). */
+/** A repository a card is about (e.g. api, web, mobile); a card can have several (D70). */
 export interface Repository {
   id: number;
   name: string;
@@ -465,6 +505,10 @@ export interface Card {
   origin: Origin;
   repoPath: string | null;
   baseBranch: string | null;
+  /** Card this one depends on (card #124): the worktree starts from its branch and the merge waits for it. Null = the base branch. */
+  baseCardId: number | null;
+  /** The card above, as the card and its tile show it; null/absent when the card depends on none. */
+  baseCard?: BaseCardRef | null;
   branch: string | null;
   worktreePath: string | null;
   permissionMode: PermissionMode | null;
@@ -504,6 +548,8 @@ export interface Card {
   labelIds: number[];
   /** Repositories the card is about (D70); not the folder it runs in (repoPath). */
   repositoryIds: number[];
+  /** Set while the card is in its repository's merge queue (card #122); null/absent otherwise. */
+  mergeQueue?: MergeQueueInfo | null;
 }
 
 /** Another card, as a split card lists its tasks and a task points to its origin. */
@@ -511,6 +557,12 @@ export interface CardRef {
   id: number;
   title: string;
   status: Status;
+}
+
+/** The card another one depends on (card #124): its branch is where the dependent starts from. */
+export interface BaseCardRef extends CardRef {
+  branch: string | null;
+  worktreePath: string | null;
 }
 
 /** Card as shown on the board: the card plus the counters its cover needs. */
@@ -838,5 +890,13 @@ export interface UsageSnapshot {
   fiveHour: UsageWindow | null;
   sevenDay: UsageWindow | null;
   /** When the Board read it (ISO). */
+  observedAt: string;
+}
+
+
+/** Codex CLI's primary and secondary plan windows, as reported in token_count events. */
+export interface CodexUsageSnapshot {
+  primary: UsageWindow & { windowMinutes: number };
+  secondary: (UsageWindow & { windowMinutes: number }) | null;
   observedAt: string;
 }

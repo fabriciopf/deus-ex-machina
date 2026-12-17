@@ -110,7 +110,7 @@ export interface Config {
   protectedBranches: string;
   /** Base URL of the Jira site, e.g. https://acme.atlassian.net; a "jira" link with an issue key opens there. '' = plain text. */
   jiraBaseUrl: string;
-  /** Jira project keys that link in the card texts ("PROD, OPS"); '' = any KEY-123 (card #309). */
+  /** Jira project keys that link in the card texts ("PROD, STAYS2"); '' = any KEY-123 (card #309). */
   jiraProjectKeys: string;
   /** CLAUDE_CODE_ENTRYPOINT of every run; 'claude-vscode' unlocks the Artifact tool (D60); '' = inherit the Board's own. */
   runnerEntrypoint: string;
@@ -142,7 +142,7 @@ export interface Config {
    */
   selfUpdateAuthors: string;
   /**
-   * Plugin rules of every Claude Code run (D128), e.g. `-vercel -toolkit`; a project and a card add their
+   * Plugin rules of every Claude Code run (D128), e.g. `-vercel -ignite`; a project and a card add their
    * own on top. '' = the user's settings.json decides alone.
    */
   runPlugins: string;
@@ -234,22 +234,6 @@ export function protectedBranchList(value: string | null | undefined): string[] 
   return list.length ? list : protectedBranchList(DEFAULT_CONFIG.protectedBranches);
 }
 
-/**
- * The settings a card sees: its project's own push policy and protected branches (card #122) replace
- * the global ones; a project that sets none follows the settings. Every other setting is untouched.
- */
-export function configForApp<T extends Pick<Config, 'prPolicy' | 'protectedBranches'>>(
-  config: T,
-  app: { prPolicy?: Config['prPolicy'] | null; protectedBranches?: string | null } | null | undefined,
-): T {
-  if (!app || (!app.prPolicy && !app.protectedBranches?.trim())) return config;
-  return {
-    ...config,
-    prPolicy: app.prPolicy || config.prPolicy,
-    protectedBranches: app.protectedBranches?.trim() ? protectedBranchList(app.protectedBranches).join(', ') : config.protectedBranches,
-  };
-}
-
 export function expandHome(p: string): string {
   if (p === '~') return os.homedir();
   if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2));
@@ -291,8 +275,6 @@ export const paths = {
   hooks: () => path.join(boardHome(), 'hooks'),
   backups: () => path.join(boardHome(), 'backups'),
   images: () => path.join(boardHome(), 'images'),
-  /** Files the project's check leaves for a card, other than images (card #121). */
-  attachments: () => path.join(boardHome(), 'attachments'),
 };
 
 export function ensureBoardHome(): void {
@@ -417,7 +399,7 @@ export function saveConfig(current: Config, patch: Partial<Config>): Config {
   if (next.jiraBaseUrl && !/^https?:\/\//.test(next.jiraBaseUrl)) throw new Error('jiraBaseUrl: use uma URL http(s), como https://empresa.atlassian.net.');
   next.jiraProjectKeys = jiraKeyList(next.jiraProjectKeys).join(', ');
   if (jiraKeyList(next.jiraProjectKeys).some((k) => !/^[A-Z]{2}[A-Z0-9]{0,8}$/.test(k))) {
-    throw new Error('jiraProjectKeys: use chaves de projeto separadas por vírgula, como PROD, OPS.');
+    throw new Error('jiraProjectKeys: use chaves de projeto separadas por vírgula, como PROD, STAYS2.');
   }
   if (!next.selfRepoPath) next.selfRepoPath = null;
   if (!next.workspaceDir) next.workspaceDir = null;

@@ -355,10 +355,7 @@ describe('automatic mode (D89)', () => {
 });
 
 describe('automatic mode only applies commits it can trust (card #225)', () => {
-  // SSH signing (gpg.format=ssh) needs git >= 2.34 besides ssh-keygen (card #97).
-  const gitVersion = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
-  const gitSignsWithSsh = !!gitVersion && (Number(gitVersion[1]) > 2 || (Number(gitVersion[1]) === 2 && Number(gitVersion[2]) >= 34));
-  const hasSshKeygen = gitSignsWithSsh && spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
 
   /** An SSH key that signs commits in `dir`; `trusted` puts it in the install's allowed signers. */
   function signWith(dir: string, name: string, trusted: boolean): void {
@@ -485,25 +482,6 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
   it.skipIf(!hasSshKeygen)('refuses a merge commit that carries code of its own', async () => {
     signWith(dev, 'maintainer', true);
     auto();
-    const before = head();
-    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR";\n' }, { 'src/evil.ts': 'export const x = 1;\n' });
-    const s = await updater.check();
-    expect(s.untrusted).toContain(merge.slice(0, 7));
-    expect(updater.isBusy()).toBe(false);
-    expect(head()).toBe(before);
-  });
-
-  it('applies a clean GitHub merge commit of a trusted author even without SSH signing (git < 2.38 fallback)', async () => {
-    auto('test@example.com');
-    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR sem assinatura";\n' });
-    const s = await updater.check();
-    expect(s.untrusted).toBeNull();
-    await updater.whenIdle();
-    expect(head()).toBe(merge);
-  });
-
-  it('refuses an evil merge commit of a trusted author even without SSH signing', async () => {
-    auto('test@example.com');
     const before = head();
     const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR";\n' }, { 'src/evil.ts': 'export const x = 1;\n' });
     const s = await updater.check();

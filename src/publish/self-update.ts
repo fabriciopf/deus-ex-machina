@@ -78,15 +78,31 @@ const GOOD_SIGNATURE = ['G'];
 function fallbackMergeTree(repo: string, p0: string, p1: string): string | null {
   const base = git(repo, ['merge-base', p0, p1]);
   if (!base.ok || !base.out) return null;
+  return mergeTrees(repo, base.out, p0, p1).tree;
+}
+
+/**
+ * 3-way merge of three commits (or trees) in a throwaway index, with the base chosen by the caller.
+ * Returns the merged tree, or the files that conflict.
+ */
+function mergeTrees(repo: string, base: string, ours: string, theirs: string): { tree: string | null; conflicts: string[] } {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-merge-tree-'));
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index'), GIT_WORK_TREE: tmp };
-    if (!git(repo, ['read-tree', '-i', '-m', base.out, p0, p1], env).ok) return null;
+    if (!git(repo, ['read-tree', '-i', '-m', base, ours, theirs], env).ok) return { tree: null, conflicts: [] };
     const unmerged = git(repo, ['ls-files', '--unmerged'], env);
-    if (!unmerged.ok) return null;
-    if (unmerged.out && !git(repo, ['merge-index', '-q', 'git-merge-one-file', '-a'], env).ok) return null;
+    if (!unmerged.ok) return { tree: null, conflicts: [] };
+    if (unmerged.out && !git(repo, ['merge-index', '-q', 'git-merge-one-file', '-a'], env).ok) {
+      const names = new Set(
+        git(repo, ['ls-files', '--unmerged'], env)
+          .out.split('\n')
+          .map((l) => l.split('\t')[1])
+          .filter(Boolean),
+      );
+      return { tree: null, conflicts: [...names] };
+    }
     const written = git(repo, ['write-tree'], env);
-    return written.ok ? written.out : null;
+    return { tree: written.ok ? written.out : null, conflicts: [] };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -108,7 +124,10 @@ function isCleanMerge(repo: string, parents: string[], sha: string): boolean {
  * a key git verifies, was authored by one of `authors`, or is a clean merge of its parents (card #225).
  */
 export function untrustedReason(repo: string, range: string, authors: string[]): string | null {
-  const log = git(repo, ['log', '--format=%H%x1f%G?%x1f%ae%x1f%s%x1f%P', range]);
+  let log = git(repo, ['log', '--format=%H%x1f%G?%x1f%ae%x1f%s%x1f%P', range]);
+  // A git that cannot read an SSH signature (before 2.34, or with no ssh-keygen) aborts the whole log on `%G?`
+  // ("BUG: gpg-interface"). Count that commit as unsigned: its author or a clean merge can still vouch for it.
+  if (!log.ok) log = git(repo, ['log', '--format=%H%x1fN%x1f%ae%x1f%s%x1f%P', range]);
   if (!log.ok) return `não consegui conferir as assinaturas de ${range}: ${log.out}`;
   const bad = log.out
     .split('\n')
@@ -178,6 +197,41 @@ function gitAsync(cwd: string, args: string[], timeoutMs: number): Promise<CmdRe
     child.on('error', (err) => resolve({ ok: false, out: `${out}\n${err.message}`.trim() }));
     child.on('close', (code, signal) => resolve({ ok: code === 0, out: signal ? `${out}\nTempo esgotado (${Math.round(timeoutMs / 1000)} s).`.trim() : out.trim() }));
   });
+}
+
+/**
+ * Commits the mirror makes (D66): the whole tree of the source Board in one commit, with this line in
+ * the message, which names the source Board's branch. A plain merge of one over an install that has
+ * features the source Board lacks deletes them, with no conflict (card #128).
+ */
+const SNAPSHOT_GREP = "^Synced from the Board's [^ ]+ \\([0-9a-f]{7,40}\\)\\.$";
+
+/**
+ * Brings the mirror snapshots of `range` into the checked-out HEAD of `cwd`, oldest first, merging each
+ * against the earlier snapshot of the same source Board instead of against the merge base. Only what the source Board changed
+ * between the two copies enters; what exists only here stays. A snapshot with no earlier one in HEAD
+ * is left to the plain merge. Returns the files in conflict, or null.
+ */
+export function mergeSnapshots(cwd: string, range: string): { conflicts: string[]; message?: string } | null {
+  const snaps = git(cwd, ['log', '--reverse', '--topo-order', '-E', `--grep=${SNAPSHOT_GREP}`, '--format=%H', range]);
+  if (!snaps.ok) return null;
+  for (const sha of snaps.out.split('\n').filter(Boolean)) {
+    if (git(cwd, ['merge-base', '--is-ancestor', sha, 'HEAD']).ok) continue;
+    // The copies of one source Board (its branch is in the message) follow each other; another source's copy is not a base.
+    const source = /^Synced from the Board's (\S+) \(/m.exec(git(cwd, ['log', '-1', '--format=%B', sha]).out)?.[1];
+    if (!source) continue;
+    const prev = git(cwd, ['log', '-1', '-E', `--grep=^Synced from the Board's ${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(`, '--format=%H', `${sha}^`]);
+    if (!prev.ok || !prev.out) continue;
+    // The base only helps if this install has what the earlier copy brought.
+    if (!git(cwd, ['merge-base', '--is-ancestor', prev.out, 'HEAD']).ok) continue;
+    const merged = mergeTrees(cwd, prev.out, 'HEAD', sha);
+    if (!merged.tree) return { conflicts: merged.conflicts, message: `não consegui juntar a cópia ${sha.slice(0, 7)} do Board de origem.` };
+    const commit = git(cwd, ['commit-tree', merged.tree, '-p', 'HEAD', '-p', sha, '-m', `merge: cópia ${sha.slice(0, 7)} do Board de origem, contra a cópia anterior (${prev.out.slice(0, 7)})`]);
+    if (!commit.ok) return { conflicts: [], message: `não consegui gravar o merge da cópia ${sha.slice(0, 7)}: ${commit.out}` };
+    const reset = git(cwd, ['reset', '--hard', '--quiet', commit.out]);
+    if (!reset.ok) return { conflicts: [], message: `não consegui aplicar o merge da cópia ${sha.slice(0, 7)}: ${reset.out}` };
+  }
+  return null;
 }
 
 const fence = (text: string) => `\n\n\`\`\`\n${text.trim().split('\n').slice(-30).join('\n').replace(/```/g, "'''")}\n\`\`\``;
@@ -517,6 +571,16 @@ export class SelfUpdater implements SelfUpdateControl {
       if (!needsInstall && fs.existsSync(mainModules)) linkDir(path.join(tmp, 'node_modules'), mainModules);
 
       this.setPhase('preparing', merging ? `Juntando \`${fresh.source}\` com as ${fresh.ahead} mudança(s) feitas aqui` : `Trazendo ${fresh.behind} mudança(s) de \`${fresh.source}\``);
+      if (merging) {
+        const snap = mergeSnapshots(tmp, `${local}..${target}`);
+        if (snap) {
+          throw new UpdateError(
+            snap.conflicts.length
+              ? `A cópia do Board de origem conflita com mudanças feitas neste Board em: ${snap.conflicts.map((f) => `\`${f}\``).join(', ')}. Junte \`${fresh.source}\` à \`${local}\` à mão.`
+              : `O merge de \`${fresh.source}\` falhou: ${snap.message}`,
+          );
+        }
+      }
       const m = merging
         ? git(tmp, ['merge', '--no-ff', '-m', `merge: atualização de ${fresh.source} (${target.slice(0, 7)})`, target])
         : git(tmp, ['merge', '--ff-only', target]);

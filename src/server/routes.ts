@@ -62,6 +62,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       // The cover of a card without its own agent shows this one (D98).
       defaultAgent: ctx.config.defaultAgent,
       usage: ctx.usage?.get() ?? null,
+      codexUsage: ctx.usage?.getCodex() ?? null,
       agenda: ctx.agenda?.get() ?? null,
       slack: ctx.slack?.get() ?? null,
       mail: ctx.mail?.get() ?? null,
@@ -139,6 +140,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       dueDate: b.dueDate ?? null,
       repoPath: b.repoPath ?? null,
       baseBranch: b.baseBranch ?? null,
+      baseCardId: b.baseCardId ?? null,
       labelIds: Array.isArray(b.labelIds) ? b.labelIds.map(Number) : [],
       repositoryIds: Array.isArray(b.repositoryIds) ? b.repositoryIds.map(Number) : [],
     };
@@ -209,7 +211,26 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
     return card;
   });
   app.post<{ Params: Params }>('/api/cards/:id/seen', async (req) => s.markSeen(num(req.params.id)));
-  app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => s.approve(num(req.params.id)));
+  // ---------- project contract (.dexm/project.yml, card #121) ----------
+
+  const project = () => {
+    if (!ctx.project) throw new RuleError('project_off', 'O contrato de projeto não está ativo neste servidor.', 409);
+    return ctx.project;
+  };
+  app.get<{ Params: Params }>('/api/cards/:id/project', async (req) => project().info(num(req.params.id)));
+  app.post<{ Params: Params }>('/api/cards/:id/preview', async (req) => {
+    const card = s.getCard(num(req.params.id));
+    if (card.status !== 'review') throw new RuleError('wrong_status', 'O "Testar" é para um card em "Em revisão".');
+    return project().preview(card.id);
+  });
+  app.post('/api/project/sweep', async () => project().sweep());
+
+  // Approving goes through the merge queue when the card's project has autoMerge on (card #122).
+  app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => (ctx.mergeQueue ? ctx.mergeQueue.approve(num(req.params.id)) : s.approve(num(req.params.id))));
+  app.post<{ Params: Params }>('/api/cards/:id/merge-cancel', async (req) => {
+    if (!ctx.mergeQueue) throw new RuleError('merge_queue_off', 'A fila de merge não está ativa neste servidor.', 409);
+    return ctx.mergeQueue.cancel(num(req.params.id));
+  });
   app.post<{ Params: Params }>('/api/cards/:id/retry', async (req) => {
     const card = s.retry(num(req.params.id));
     ctx.runner?.nudge();

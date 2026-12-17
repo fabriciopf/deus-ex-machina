@@ -24,7 +24,6 @@ const FIELDS = [
   'dueDate',
   'repoPath',
   'baseBranch',
-  'baseCardId',
   'permissionMode',
   'maxTurns',
   'model',

@@ -50,8 +50,8 @@ export function candidates(raw: string, baseDirs: (string | null | undefined)[],
   };
   const bases = baseDirs.filter((d): d is string => !!d);
   for (const d of bases) add(path.resolve(d, p));
-  // Agents often write a path starting with the base folder's own name (`acme/notes/x.md` with
-  // the workspace at C:\...\acme). When the first segment names a base folder or one of its
+  // Agents often write a path starting with the base folder's own name (`stays/notes/x.md` with
+  // the workspace at C:\...\stays). When the first segment names a base folder or one of its
   // ancestors, the path is also tried from that folder's parent.
   const first = p.split(/[\\/]/)[0] ?? '';
   if (first && first !== '.' && first !== '..') {

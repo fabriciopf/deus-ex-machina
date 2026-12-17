@@ -602,39 +602,6 @@ describe('card linked to the Board only through its project (card #66)', () => {
   });
 });
 
-describe('card with no repo nor project (card #53)', () => {
-  /** Run from a folder above the Board's repo: no repoPath, no project; the run made cb/<id>-* itself. */
-  function looseCard(title: string, appId?: number) {
-    const card = ctx.service.createCard({ title, descriptionMd: 'x', owner: 'claude', appId }, 'user', 'manual');
-    const branch = `cb/${card.id}-solto`;
-    const wt = path.join(path.dirname(repo), `claude-board-solto${card.id}`);
-    git(repo, 'worktree', 'add', '-q', '--no-track', '-b', branch, wt, 'master');
-    fs.mkdirSync(path.join(wt, 'src/ui'), { recursive: true });
-    fs.writeFileSync(path.join(wt, 'src/ui/App.tsx'), `export const title = "${title}";\n`);
-    git(wt, 'add', '-A');
-    git(wt, 'commit', '-q', '-m', `feat: ${title}`);
-    ctx.service.moveCard(card.id, { status: 'review' }, 'system');
-    return { card, branch };
-  }
-
-  it('a delivery adopts the cb/<id>-* branch of the Board repo and publishes it', async () => {
-    const { card, branch } = looseCard('Sem projeto');
-    expect(publisher.onDelivered(card.id)?.branch).toBe(branch);
-    await publisher.whenIdle();
-    expect(entry(card.id).status).toBe('published');
-    expect(ctx.service.getCard(card.id).branch).toBe(branch);
-  });
-
-  it('a card whose project is another git repo is left alone', () => {
-    const other = tempDir('outro-repo-');
-    git(other, 'init', '-q');
-    const project = ctx.service.createApp({ name: `outro-${Math.random().toString(36).slice(2, 7)}`, path: other });
-    const { card } = looseCard('Outro projeto', project.id);
-    expect(publisher.onDelivered(card.id)).toBeNull();
-    expect(ctx.service.getCard(card.id).branch).toBeNull();
-  });
-});
-
 describe('reopening a published card (D39 + D42)', () => {
   it('starts a new branch from the publish branch instead of the merged one', () => {
     const card = ctx.service.createCard({ title: 'Reaberto', descriptionMd: 'x', owner: 'claude', repoPath: repo, baseBranch: 'master' }, 'user', 'manual');

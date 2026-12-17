@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { App, CardDetail, CardSummary, Comment, Label, PublishState, Repository, RunnerState, SelfUpdateState, CodexUsageSnapshot, UsageSnapshot } from '../shared/domain';
+import type { App, CardDetail, CardSummary, Comment, Label, PublishState, Repository, RunnerState, SelfUpdateState, UsageSnapshot } from '../shared/domain';
 import type { AgendaState } from '../shared/agenda';
 import type { SlackState } from '../shared/slack';
 import type { MailState } from '../shared/mail';
@@ -69,7 +69,6 @@ export interface BoardData {
   /** Agent of the runs of a card that picks none (D98); absent from a server older than it. */
   defaultAgent?: string;
   usage: UsageSnapshot | null;
-  codexUsage?: CodexUsageSnapshot | null;
   agenda: AgendaState | null;
   /** Slack conversations waiting for the user (D146); absent from a server older than it. */
   slack?: SlackState | null;

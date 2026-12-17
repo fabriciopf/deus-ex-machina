@@ -1,4 +1,4 @@
-import { agentLabel, type AgentId, type AgyUsageWindow, type CodexLane, type CodexUsageSnapshot, type RunnerState, type UsageSnapshot, type UsageWindow } from '../shared/domain';
+import { agentLabel, type AgentId, type AgyUsageWindow, type CodexLane, type RunnerState, type UsageSnapshot, type UsageWindow } from '../shared/domain';
 import { locale, t } from './i18n';
 
 /**
@@ -6,7 +6,7 @@ import { locale, t } from './i18n';
  * with the mark of the agent whose plan it is (card #198 review).
  */
 export interface UsageRow {
-  key: 'fiveHour' | 'sevenDay' | 'codexPrimary' | 'codexSecondary' | 'antigravity' | 'openrouter' | 'openrouterKey' | 'ollama';
+  key: 'fiveHour' | 'sevenDay' | 'antigravity' | 'openrouter' | 'openrouterKey' | 'ollama';
   /** Whose usage: Claude Code's plan windows or the Google quota of Antigravity CLI. */
   agent: AgentId;
   /** "5 horas" or "Semana", in the UI language. */
@@ -52,14 +52,13 @@ const clock = (unixSec: number) => new Date(unixSec * 1000).toLocaleTimeString(l
 const dayClock = (unixSec: number) =>
   new Date(unixSec * 1000).toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
-function windowRow(key: UsageRow['key'], agent: AgentId, weekly: boolean, w: Pick<UsageWindow, 'utilization' | 'resetsAt'>, now: number, windowMs = weekly ? WINDOW_MS.week : WINDOW_MS.fiveHour): UsageRow {
+function windowRow(key: UsageRow['key'], agent: AgentId, weekly: boolean, w: Pick<UsageWindow, 'utilization' | 'resetsAt'>, now: number): UsageRow {
   const label = weekly ? t('settings.usage.week') : t('settings.usage.fiveHour');
   const at = weekly ? dayClock(w.resetsAt) : clock(w.resetsAt);
   if (w.resetsAt * 1000 <= now) return { key, agent, label, value: t('settings.usage.renewed'), pct: null, elapsed: null, note: t('settings.usage.at', { time: at }), tone: '' };
   const pct = Math.round(w.utilization * 100);
   const tone = pct >= 95 ? 'danger' : pct >= 80 ? 'attention' : '';
-  const elapsed = windowMs > 0 ? Math.round(Math.min(100, Math.max(0, 100 * (1 - (w.resetsAt * 1000 - now) / windowMs))) * 10) / 10 : null;
-  return { key, agent, label, value: `${pct}%`, pct: Math.min(100, Math.max(0, pct)), elapsed, note: t('settings.usage.resetIn', { d: duration(w.resetsAt * 1000 - now) }), tone };
+  return { key, agent, label, value: `${pct}%`, pct: Math.min(100, Math.max(0, pct)), elapsed: elapsedPct(weekly, w.resetsAt, now), note: t('settings.usage.resetIn', { d: duration(w.resetsAt * 1000 - now) }), tone };
 }
 
 function claudeRows(usage: UsageSnapshot | null, now: number): UsageRow[] {
@@ -73,15 +72,6 @@ function claudeRows(usage: UsageSnapshot | null, now: number): UsageRow[] {
 function antigravityRows(w: AgyUsageWindow | null | undefined, now: number): UsageRow[] {
   if (!w) return [{ key: 'antigravity', agent: 'antigravity', label: t('settings.usage.quota'), value: '—', pct: null, elapsed: null, note: t('settings.usage.noReading'), tone: '' }];
   return [windowRow('antigravity', 'antigravity', w.weekly, w, now)];
-}
-
-function codexRows(usage: CodexUsageSnapshot | null | undefined, now: number): UsageRow[] {
-  if (!usage) return [{ key: 'codexPrimary', agent: 'codex', label: t('settings.usage.codex'), value: '—', pct: null, elapsed: null, note: t('settings.usage.noReading'), tone: '' }];
-  const row = (key: 'codexPrimary' | 'codexSecondary', w: CodexUsageSnapshot['primary']) => {
-    const label = w.windowMinutes === 300 ? t('settings.usage.fiveHour') : w.windowMinutes === 10080 ? t('settings.usage.week') : t('settings.usage.codexWindow', { d: duration(w.windowMinutes * 60000) });
-    return { ...windowRow(key, 'codex', w.windowMinutes >= 10080, w, now, w.windowMinutes * 60000), label };
-  };
-  return [row('codexPrimary', usage.primary), ...(usage.secondary ? [row('codexSecondary', usage.secondary)] : [])];
 }
 
 /**
@@ -110,7 +100,7 @@ function gatewayRows(agent: 'openrouter' | 'ollama', lane: CodexLane | undefined
 }
 
 /** What the ticker needs from the runner state: which agents have runs going, the Antigravity window, the default agent, the alternative in use. */
-export type UsageAgents = Pick<RunnerState, 'running' | 'claudeRunning' | 'antigravity' | 'defaultAgent'> & Partial<Pick<RunnerState, 'codex' | 'openrouter' | 'ollama' | 'fallback'>>;
+export type UsageAgents = Pick<RunnerState, 'running' | 'claudeRunning' | 'antigravity' | 'defaultAgent'> & Partial<Pick<RunnerState, 'openrouter' | 'ollama' | 'fallback'>>;
 
 /**
  * The lines the ticker cycles through (card #198 review): the usage of every agent with at least one run
@@ -118,24 +108,21 @@ export type UsageAgents = Pick<RunnerState, 'running' | 'claudeRunning' | 'antig
  * With no run going, the default agent's usage, so the pill never goes blank. Without the runner state
  * (another process), Claude Code as before. A line without a reading reads "— sem leitura ainda".
  */
-export function usageRows(usage: UsageSnapshot | null, now: number, agents?: UsageAgents | null, codexUsage?: CodexUsageSnapshot | null): UsageRow[] {
+export function usageRows(usage: UsageSnapshot | null, now: number, agents?: UsageAgents | null): UsageRow[] {
   if (!agents) return claudeRows(usage, now);
   const claudeOn = (agents.claudeRunning ?? agents.running) > 0;
   const agyOn = !!agents.antigravity && agents.antigravity.running > 0;
   const orOn = !!agents.openrouter && agents.openrouter.running > 0;
   const olOn = !!agents.ollama && agents.ollama.running > 0;
-  const codexOn = !!agents.codex && agents.codex.running > 0;
-  if (!claudeOn && !agyOn && !codexOn && !orOn && !olOn) {
+  if (!claudeOn && !agyOn && !orOn && !olOn) {
     // Idle: the agent the next card runs on. With the default one at its limit, that is the alternative (D144).
     const idle = agents.fallback?.to ?? agents.defaultAgent;
-    if (idle === 'codex') return codexRows(codexUsage, now);
     if (idle === 'openrouter' || idle === 'ollama') return gatewayRows(idle, agents[idle]);
     return idle === 'antigravity' && agents.antigravity ? antigravityRows(agents.antigravity.window, now) : claudeRows(usage, now);
   }
   return [
     ...(claudeOn ? claudeRows(usage, now) : []),
     ...(agyOn ? antigravityRows(agents.antigravity!.window, now) : []),
-    ...(codexOn ? codexRows(codexUsage, now) : []),
     ...(orOn ? gatewayRows('openrouter', agents.openrouter) : []),
     ...(olOn ? gatewayRows('ollama', agents.ollama) : []),
   ];
@@ -151,11 +138,10 @@ export function usageRowsNeedMark(rows: readonly Pick<UsageRow, 'agent'>[]): boo
 }
 
 /** Tooltip of the ticker: every line at once, so hovering never depends on which line is showing. */
-export function usageTitle(usage: UsageSnapshot | null, now: number, agents?: UsageAgents | null, codexUsage?: CodexUsageSnapshot | null): string {
-  const rows = usageRows(usage, now, agents, codexUsage);
+export function usageTitle(usage: UsageSnapshot | null, now: number, agents?: UsageAgents | null): string {
+  const rows = usageRows(usage, now, agents);
   const parts: string[] = [];
   if (rows.some((r) => r.agent === 'claude')) parts.push(claudeTitle(usage, now));
-  if (rows.some((r) => r.agent === 'codex')) parts.push(codexUsage ? t('settings.usage.titleCodex', { read: duration(now - new Date(codexUsage.observedAt).getTime()), windows: codexRows(codexUsage, now).map((r) => `${r.label}: ${r.value}`).join(', ') }) : t('settings.usage.titleCodexNone'));
   const w = agents?.antigravity?.window;
   if (rows.some((r) => r.agent === 'antigravity')) {
     parts.push(

@@ -538,10 +538,6 @@ export function codexOptions(input: Pick<LaunchInput, 'config' | 'card' | 'execu
   set.push(
     [`mcp_servers.${MCP_NAME}.url`, `${boardUrl}/mcp`],
     [`mcp_servers.${MCP_NAME}.http_headers`, { [CARD_HEADER]: String(card.id), [EXECUTION_HEADER]: String(executionId) }],
-    // Codex exec uses approval_policy=never and rejects MCP writes that would normally prompt.
-    // This server is the card-scoped Board endpoint, so approve its tools explicitly without
-    // changing the filesystem/network sandbox applied to shell and file operations.
-    [`mcp_servers.${MCP_NAME}.default_tools_approval_mode`, 'approve'],
   );
   return { options: set.flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]), model, effort };
 }

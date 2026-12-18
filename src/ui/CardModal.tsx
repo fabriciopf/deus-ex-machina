@@ -10,18 +10,7 @@ import { linkTarget, renderMarkdown, setCardLinks, setLinkContext } from './mark
 import { useImagePaste } from './paste-image';
 import { Timeline } from './Timeline';
 import { CardLink } from './CardLink';
-import { MergeQueueBox } from './MergeQueueBox';
 import { opensElsewhere } from './card-url';
-
-/** What `GET /api/cards/:id/project` says about the card's `.dexm/project.yml` (card #121). */
-interface ProjectInfo {
-  file: string | null;
-  error: string | null;
-  scripts: Partial<Record<'setup' | 'check' | 'preview' | 'ship' | 'teardown', boolean>>;
-  previewSlots: number | null;
-  preview: { slot: number; running: boolean; startedAt: string } | null;
-  previewBusy: boolean;
-}
 
 const resumeLabel = (m: ResumeMode) => t(m === 'resume' ? 'card.resumeResume' : 'card.resumeHandoff');
 
@@ -90,11 +79,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
     return () => window.clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [detail, setDetail] = useState<CardDetailResponse | null>(null);
-  const [project, setProject] = useState<ProjectInfo | null>(null);
   const [editingDesc, setEditingDesc] = useState(false);
-  // Labels are created and recoloured right here, without the settings screen (card #53).
-  const [labelForm, setLabelForm] = useState(false);
-  const [newLabel, setNewLabel] = useState({ name: '', color: '#64748b' });
   const [desc, setDesc] = useState('');
   const [title, setTitle] = useState('');
   const [comment, setComment] = useState('');
@@ -165,12 +150,6 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
         (d.card.repositoryIds ?? []).map((id) => repositoriesRef.current.find((r) => r.id === id)?.name ?? '').filter(Boolean),
       );
       setDetail(d);
-      // The "Testar" button only shows when the card's repository has a preview in .dexm/project.yml.
-      if (d.card.status === 'review' && d.card.worktreePath) {
-        api.get<ProjectInfo>(`/api/cards/${cardId}/project`).then(setProject, () => setProject(null));
-      } else {
-        setProject(null);
-      }
       setTitle(d.card.title);
       if (!editingDesc) setDesc(d.card.descriptionMd);
     } catch (err) {
@@ -245,24 +224,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
       notify(err instanceof ApiError ? err.message : String(err), true);
     }
   };
-  // A project with the merge queue on keeps the approved card in review until the merge: the answer says so (card #122).
-  const approve = () =>
-    track('approve', async () => {
-      if (!detail) return;
-      const card = detail.card;
-      try {
-        const approved = await api.post<Card>(`/api/cards/${cardId}/approve`);
-        if (approved?.mergeQueue) {
-          notify(t('card.mergeQueued', { position: approved.mergeQueue.position }));
-          await load();
-        } else {
-          notify(t('card.approved'));
-          onLeftColumn(card);
-        }
-      } catch (err) {
-        notify(err instanceof ApiError ? err.message : String(err), true);
-      }
-    });
+  const approve = () => track('approve', () => leaveColumn(() => api.post(`/api/cards/${cardId}/approve`), t('card.approved')));
   const archive = () => leaveColumn(() => api.post(`/api/cards/${cardId}/archive`, { archived: true }), t('card.archived'));
 
   // Sending a comment or a reply, by Ctrl+Enter or by the button, lets go of the focus (card #176, D82):
@@ -303,7 +265,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
         e.preventDefault();
         setEditingDesc(true);
       }
-      if (e.key === 'a' && detail?.card.status === 'review' && !detail.card.mergeQueue && settled) {
+      if (e.key === 'a' && detail?.card.status === 'review' && settled) {
         e.preventDefault();
         void approve();
       }
@@ -480,10 +442,6 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
               </div>
             )}
 
-            {card.mergeQueue && (
-              <MergeQueueBox info={card.mergeQueue} onCancel={() => run(() => api.post(`/api/cards/${cardId}/merge-cancel`), t('card.merge.cancelAsked'))} />
-            )}
-
             <ActionGroup locked={!settled || isBusy('approve')}>
             <div className="actions">
               {['backlog', 'triage', 'waiting_third_party'].includes(card.status) && (
@@ -505,7 +463,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   </ActionButton>
                 </>
               )}
-              {card.status === 'review' && !card.mergeQueue && (
+              {card.status === 'review' && (
                 <>
                   <ActionButton className="btn ok" busy={isBusy('approve')} busyLabel={t('card.approving')} onAction={approve}>
                     {t('card.approve')} <span className="kbd">a</span>
@@ -513,16 +471,6 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   <button className="btn" onClick={() => setShowAdjust(!showAdjust)}>
                     {t('card.askChanges')}
                   </button>
-                  {project?.scripts.preview && (
-                    <ActionButton
-                      className="btn"
-                      busyLabel={t('card.previewStarting')}
-                      title={project.preview ? t('card.previewSlot', { slot: project.preview.slot }) : t('card.previewHint')}
-                      onAction={() => run(() => api.post(`/api/cards/${cardId}/preview`), t('card.previewStarted'))}
-                    >
-                      {t('card.preview')}
-                    </ActionButton>
-                  )}
                 </>
               )}
               {failed && (
@@ -865,58 +813,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    className="btn link small"
-                    aria-expanded={labelForm}
-                    aria-label={t('card.labels.addAria')}
-                    title={t('card.labels.addAria')}
-                    onClick={() => setLabelForm((v) => !v)}
-                  >
-                    {labelForm ? t('card.labels.done') : t('card.labels.add')}
-                  </button>
                 </div>
-                {labelForm && (
-                  <div className="label-form">
-                    {labels.length > 0 && (
-                      <div className="label-colors">
-                        {labels.map((l) => (
-                          <LabelColor key={l.id} label={l} onSave={(color) => run(() => api.patch(`/api/labels/${l.id}`, { color }))} />
-                        ))}
-                      </div>
-                    )}
-                    <form
-                      className="label-new"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const name = newLabel.name.trim();
-                        if (!name) return;
-                        void track('label-create', () =>
-                          run(async () => {
-                            const created = await api.post<Label>('/api/labels', { name, color: newLabel.color });
-                            await api.put(`/api/cards/${cardId}/labels`, { labelIds: [...card.labelIds, created.id] });
-                          }).then((ok) => ok && setNewLabel({ name: '', color: newLabel.color })),
-                        );
-                      }}
-                    >
-                      <input
-                        type="color"
-                        value={newLabel.color}
-                        aria-label={t('card.labels.newColor')}
-                        onChange={(e) => setNewLabel({ ...newLabel, color: e.target.value })}
-                      />
-                      <input
-                        className="input"
-                        placeholder={t('card.labels.new')}
-                        value={newLabel.name}
-                        onChange={(e) => setNewLabel({ ...newLabel, name: e.target.value })}
-                      />
-                      <button type="submit" className="btn small" disabled={!newLabel.name.trim() || isBusy('label-create')}>
-                        {t('card.labels.create')}
-                      </button>
-                    </form>
-                  </div>
-                )}
               </div>
               <div className="field">
                 <label id="f-repositories">{t('card.repositories')}</label>
@@ -981,28 +878,6 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   onBlur={(e) => e.target.value !== (card.baseBranch ?? '') && void patch({ baseBranch: e.target.value.trim() || null })}
                   onKeyDown={(e) => e.stopPropagation()}
                 />
-              </div>
-              <div className="field">
-                <label htmlFor="f-base-card">{t('card.baseCard')}</label>
-                <input
-                  id="f-base-card"
-                  className="input"
-                  type="number"
-                  min={1}
-                  step={1}
-                  defaultValue={card.baseCardId ?? ''}
-                  placeholder={t('card.baseCardPlaceholder')}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim() === '' ? null : Number(e.target.value);
-                    if (v !== card.baseCardId) void patch({ baseCardId: v });
-                  }}
-                  onKeyDown={(e) => e.stopPropagation()}
-                />
-                <div className="muted small">
-                  {card.baseCard
-                    ? t('card.dependsOnDetail', { id: card.baseCard.id, title: card.baseCard.title, status: statusLabel(card.baseCard.status) })
-                    : t('card.baseCardHint')}
-                </div>
               </div>
               {card.branch && (
                 <div className="muted small">
@@ -1238,33 +1113,4 @@ function useGatewayModels(agent: AgentId): { id: string; label: string }[] {
     };
   }, [agent]);
   return models;
-}
-
-/**
- * A label of the card's quick form with its own color picker (card #53). The picker fires on every
- * drag, so the chip shows the color at once and the server gets it after a short pause.
- */
-function LabelColor({ label, onSave }: { label: Label; onSave: (color: string) => Promise<unknown> }) {
-  const [color, setColor] = useState(label.color);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => setColor(label.color), [label.color]);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
-  return (
-    <label className="label-chip" style={{ background: color, gap: 4 }}>
-      <input
-        type="color"
-        value={color}
-        aria-label={t('card.labels.colorOf', { name: label.name })}
-        onChange={(e) => {
-          const next = e.target.value;
-          setColor(next);
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => void onSave(next), 400);
-        }}
-      />
-      {label.name}
-    </label>
-  );
 }

@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { INTEGRATION_TESTS } from './src/publish/test-scope.js';
 
 // Card #228: the files that build real git repositories, push, or start and kill process trees. On
-// Windows each child process costs ~100 ms, and these 16 files took ~16 of the ~17 minutes of the
+// Windows each child process costs ~100 ms, and these 15 files took ~16 of the ~17 minutes of the
 // whole suite (the other 66 run in ~40 s). `npm run test:unit` leaves them out for the loop while
 // working on a card; `npm test` runs everything. The list lives in src/publish/test-scope.ts, which
 // also decides when a publication runs only the unit project (card #347): one list for both.

@@ -1251,41 +1251,6 @@ a.btn {
   white-space: nowrap;
 }
 
-/* The card's own form to create a label and recolour the existing ones (card #53). */
-.label-form {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.label-colors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.label-colors input[type='color'],
-.label-new input[type='color'] {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.label-new {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.label-new .input {
-  flex: 1;
-  min-width: 0;
-}
-
 .card-title {
   word-break: break-word;
 }
@@ -2411,85 +2376,10 @@ html[data-busy] body::before {
   white-space: nowrap;
 }
 
-/* Plugin rules of the project's runs (D128): short, like "+toolkit". */
+/* Plugin rules of the project's runs (D128): short, like "+ignite". */
 .app-row .app-plugins {
   flex: 0 1 160px;
   min-width: 0;
-}
-
-/* Git of the project (card #122): merge queue on approval, push policy, protected branches. Its own line under the row. */
-.app-row .app-git {
-  flex: 1 1 100%;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-  padding-left: 32px;
-}
-
-.app-row .app-merge {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.app-row .app-pr-policy {
-  flex: 0 1 220px;
-  min-width: 0;
-}
-
-.app-row .app-protected {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-/* The merge queue box of a card in review (card #122): position, the steps and the one in progress. */
-.merge-box {
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.merge-box .merge-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.merge-box .merge-steps li {
-  border: 1px solid var(--border, currentColor);
-  border-radius: 999px;
-  padding: 1px 9px;
-  font-size: 12px;
-  opacity: 0.55;
-}
-
-.merge-box .merge-steps li.done {
-  opacity: 0.85;
-}
-
-.merge-box .merge-steps li.current {
-  opacity: 1;
-  font-weight: 600;
-  border-color: var(--accent);
-}
-
-.badge.depends-badge {
-  border-style: dashed;
-}
-.badge.depends-badge.met {
-  opacity: 0.6;
-}
-.badge.merge-badge {
-  border-color: var(--accent);
 }
 
 /* Suggestions: 4 children (kind, name, folder, button) in fixed tracks, so the columns line up. */
@@ -3416,9 +3306,13 @@ html[data-busy] body::before {
 /* ---------- Acompanhamento (card #408) ---------- */
 
 /* Chart series: the validated reference categorical palette (dataviz skill), stepped per theme.
-   s1/s2 are created/done in every chart; s3-s6 are the open groups of the burndown. */
+   s1/s2 are created/done in every chart; s3-s6 are the open groups of the burndown.
+   The whole width of the window (comment on card #643), like Settings and Automations: the charts
+   measure their own width, so a wide screen only makes the days wider. The page is the container
+   the number tiles measure. */
 .flow-page {
-  max-width: 1280px;
+  max-width: none;
+  container: flow / inline-size;
   --flow-s1: #2a78d6;
   --flow-s2: #eb6834;
   --flow-s3: #1baf7a;
@@ -3502,11 +3396,33 @@ html[data-busy] body::before {
   color: var(--danger);
 }
 
+/* The number tiles split the row evenly (comment on card #643): all in one row once eight fit at
+   170 px (8 x 170 + 7 x 10 gaps = 1430), else four per row, two on a phone and one on the narrowest.
+   An auto-fill grid left 7 + 1 at 1440 px, the last tile alone beside an empty gap. auto-fit, not
+   auto-fill, in the wide step: the tiles stretch over the row instead of leaving empty tracks. */
 .flow-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 14px;
+}
+
+@container flow (min-width: 350px) {
+  .flow-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container flow (min-width: 710px) {
+  .flow-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container flow (min-width: 1430px) {
+  .flow-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
 }
 
 .flow-tile,
@@ -3620,6 +3536,29 @@ html[data-busy] body::before {
 .flow-crosshair {
   stroke: var(--text-muted);
   stroke-width: 1;
+}
+
+/* A limit across the plot (card #643): dashed ink, the one dashed rule of the charts, so it reads as a
+   threshold and never as a grid line or a series. */
+.flow-ref-line {
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.flow-ref-label {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-swatch-line {
+  width: 16px;
+  height: 0;
+  border-top: 2px dashed var(--text);
+  flex: none;
+  display: inline-block;
 }
 
 .flow-tooltip {

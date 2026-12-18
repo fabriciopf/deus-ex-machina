@@ -187,10 +187,10 @@ node bin/codex-exec.mjs runs/<id>/codex-run.json
   └─ codex exec --json --skip-git-repo-check -c model=… -c sandbox_mode=… -c mcp_servers.dexm.url=… [resume <id>] -
 ```
 
-- **Same card flow:** every option goes as a `-c` override of your `config.toml`, including the Board's MCP server over HTTP with the card's headers. The Board's tools are approved for that card-scoped server so `codex exec` can deliver questions and results despite its non-interactive `approval_policy=never`; this does not expand the shell/file sandbox. The Board's rules go at the top of the prompt, which codex reads on stdin. The client writes the run in Claude Code's stream format.
+- **Same card flow:** every option goes as a `-c` override of your `config.toml`, including the Board's MCP server over HTTP with the card's headers. The Board's rules go at the top of the prompt, which codex reads on stdin. The client writes the run in Claude Code's stream format.
 - **Sandbox:** `workspace-write` by default, `read-only` for a card in plan mode, `danger-full-access` when the card allows everything. `codexNetworkAccess` decides whether its commands reach the network.
 - **Push rules:** codex takes no list of forbidden commands, so the client stops the run when a shell command the `prPolicy` forbids starts, and resumes the session telling codex why. The worktree's pre-push hook is the lock that does not race.
-- **Sessions, effort and limits:** codex picks the session id (`thread_id`); a reply resumes it. The card effort goes as `model_reasoning_effort` (xhigh and max become `xhigh`). Codex runs have their own fixed limit, `codexConcurrency`; there is no automatic concurrency mode. The header shows the primary and secondary quota windows reported by Codex CLI while a Codex run is active.
+- **Sessions, effort and limits:** codex picks the session id (`thread_id`); a reply resumes it. The card effort goes as `model_reasoning_effort` (xhigh and max become `xhigh`). Codex runs have their own fixed limit, `codexConcurrency`; there is no automatic mode, since codex reports no quota.
 
 ### OpenRouter and Ollama as the agent
 
@@ -214,54 +214,6 @@ When a card's description is a list (with or without surrounding context), the f
 
 The original card waits in "Waiting on others", with its tasks and their status on the cover, and moves to "Done" by itself when you approve the last one. To keep a card whole, say so in its description; to turn the question off for every card, untick "Split a card with a list into tasks" in Settings.
 
-### Project contract (`.dexm/project.yml`)
-
-A repository can say, in a versioned file, how to set up, check, preview and tear down a card's work. The Board only runs the commands, so the same mechanism serves an Android app, a web app or a Node library. A repository without the file works exactly as before.
-
-```yaml
-# .dexm/project.yml
-setup:    scripts/dexm/setup.sh     # worktree created: copy local.properties, install dependencies
-check:    scripts/dexm/check.sh     # tests; the Board runs it before accepting a delivery
-preview:  scripts/dexm/preview.sh   # "Test" button of a card in review
-teardown: scripts/dexm/teardown.sh  # card done or archived: drop the card's data and apps
-ship:     scripts/dexm/ship.sh      # after the merge queue merges the card's PR (see "Merge queue on approval")
-preview_stop: scripts/dexm/stop.sh  # optional: brings a preview down when another card takes its slot
-preview_slots: 1                    # how many previews may stay up at once (default 1)
-check_timeout: 30                   # minutes before the check is stopped (default 30)
-env:                                # extra variables for every script
-  PORT_OFFSET: "{card.slot * 10}"
-```
-
-- **Commands** run with `sh -c` from the worktree root. Every one gets `CARD_ID`, `WORKTREE`, `BRANCH` and `SLOT` (the preview slot the card holds, `0` when none), plus the `env` entries. Values in `env` may use `{card.id}`, `{card.slot}`, `{card.branch}`, `{worktree}` and simple arithmetic with an integer (`{card.slot * 10}`, `{card.id + 1000}`). The file is a small subset of YAML: `key: value` lines, comments, quotes and the indented `env` map. The contract is read from the card's worktree, so a branch can change it.
-- **setup** runs when the runner creates the card's worktree. The result (and the output, on failure) goes to the card; a failing setup does not stop the run.
-- **check locks "In review":** `card_submit_for_review` runs it in the card's worktree. When it fails, the delivery is refused, the card stays with the agent and the tool reply carries the end of the output, so the agent fixes it and delivers again. `build/dexm/` belongs to the Board: it is emptied before the check, and what the check leaves there is attached to the card (images shown in the comment; other files such as a video copied to `~/.dexm/attachments/<card>/` and added as file links). A delivery the agent did not report (the run just ended) is not checked.
-- **"Test"** on a card in review runs `preview` in the background; the result arrives as a comment and the full log stays in `~/.dexm/runs/project-<card>-preview.log`. With all `preview_slots` taken, the oldest preview goes down: its process tree is stopped (a dev server, say) and `preview_stop` runs for that card, which gets a comment saying so.
-- **Done or archived:** `teardown` runs, the preview slot is released, the worktree is removed with `git worktree remove` (never forced: a worktree with uncommitted work stays, and the card says why), and the branch is deleted locally and on `origin` only when it is already in `origin/<base>`. The remote branch is deleted by the Board's own code; agents still cannot delete branches. A protected branch or the base itself is never deleted.
-- **Daily sweep:** once a day (the first one ten minutes after start; `POST /api/project/sweep` runs it now) the Board fetches each repository that has a contract (those of the projects and of the cards) and removes the worktrees whose branch is already in `origin`'s default branch, running their `teardown` first. It never touches the main checkout, protected branches, worktrees with uncommitted work, or worktrees of cards not done yet.
-
-### Merge queue on approval
-
-A project can ask the Board to merge approved cards by itself. It is **off by default**: a project that does not turn it on (a work project with Jira, say) approves exactly as before, and the card goes straight to "Done". Turn it on per project in Settings → Projects ("Merge queue on approval"; `autoMerge` in the API, `PATCH /api/apps/:id`). The same row has two more per-project settings, `prPolicy` and `protectedBranches`: they replace the global ones for that project's cards (the agent's rules, the prompt and both `pre-push` hooks read them); empty means "follow Settings".
-
-Approving a card of such a project puts it in the queue of its repository, which works on **one card at a time**. The card stays in "In review" (its cover shows `queue 1/2`, and the modal shows the position and the step in progress) until the merge is done. For the card at the head:
-
-1. `git merge origin/<base>` into the card's branch (a merge commit: no rebase, no forced push);
-2. the contract's `check`, on the branch brought up to date;
-3. push of the branch (by the Board's own code, from the main checkout) and the PR: an open PR is marked ready, otherwise one is opened ready, with the agent's delivery summary;
-4. wait for the PR's CI (`gh pr checks`; a PR that shows no check at all for 3 minutes counts as a repository without CI, and the local check stands in);
-5. `gh pr merge --merge`, run **by the Board's code**: the rules that forbid agents to run `gh pr merge` stay as they are;
-6. the contract's `ship`, in the card's worktree brought up to the merged base;
-7. `teardown`, worktree and branch clean-up (see the project contract) and the card goes to "Done".
-
-Because the queue is serial, the second of two cards approved in a row is updated with the first one's merge and checked on top of it before its own PR exists.
-
-- **A conflict with the base, a red `check` or a red CI** sends the card back to the agent ("Ready for the agent", then "In progress"): the card gets a to-do ("Resolve conflict with main", "Fix the check…", "Fix the CI of the PR"), a comment with the log (the conflicting files and `git` output, the check's output, the failing checks and the end of their log) and a prompt with the task. When the agent delivers again, approve again.
-- **Anything that is not the work's fault** (no `gh`, a push the remote refused, a PR GitHub will not merge, a CI that does not end in 60 minutes, a failing `ship` after the merge) leaves the card in "In review" with the reason; approve again once it is fixed. A card whose PR is already merged goes straight to the `ship`.
-- **The base moved while the card waited for the CI:** the card is brought up to date again, up to 3 passes.
-- **Cancel** from the card (or `POST /api/cards/:id/merge-cancel`): a card that waits leaves the queue at once; the one in progress stops at the end of its current step. A queued card cannot be moved, archived or sent back for adjustments by hand until it is cancelled.
-- **A restart** resumes the queue: the card that was in progress waits its turn again; every step is safe to repeat.
-- It needs a worktree with a branch, an `origin` on GitHub and `gh` signed in on this machine. A card of such a project with no worktree (research, say) is approved without a merge, and the card says why. The branch of a card is never pushed if it is protected or is the base itself.
-
 ### Working on the Board itself
 
 With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.
@@ -270,7 +222,8 @@ With `autoPublish` on, a card whose branch lives in the Board's own repository i
 
 **Tracking**, the first item of the header menu (☰), shows the board over time, like a burndown. Pick a period (7, 14, 30 or 90 days, or everything) and a project. The view rebuilds each day from the list changes the Board already records, so it needs no setup and covers the whole history.
 
-- **Numbers of the period**, next to the period of the same length before it: cards created and done, open now (and at the start), lead time from creation to approval (median and p85), the wait in "In review", the share approved without changes, and the agent runs.
+- **Numbers of the period**, next to the period of the same length before it: cards created and done, open now (and at the start), lead time from creation to approval (median and p85), the wait in "In review", the share approved without changes, the agent runs, and the share of the plan limit the runs used.
+- **Tokens by agent and model**: the price-weighted tokens of the runs per day, stacked by agent and model, against a dashed line with the plan limit that stops a steady pace first, spread over a day (for Claude Code, the weekly limit divided by 7). Claude Code reports its plan only as a share of each window, so the limit in tokens is estimated from the readings every run keeps: the Board's tokens in a window divided by the share it used. Sessions outside the Board also use the plan, so the real limit is at least the estimate.
 - **Open by situation (burndown)**: open cards at the end of each day, stacked by who has the turn (you, the agent, others, not started), with how long it takes to reach zero if the pace holds.
 - **Created × done**: cumulative lines (the gap is how much the open work grew) and the daily pace.
 - **Stuck the longest**: open cards by time in their current list, and a table by project.
@@ -419,8 +372,8 @@ Stored in `~/.dexm/config.json` and editable in Settings.
 | `defaultPermissionMode` | empty | Permission mode; empty = the one in your settings.json |
 | `defaultBaseBranch` | `main` | Base branch of the worktrees (falls back to the repo's default branch when missing) |
 | `worktreeRoot` | empty | Worktree folder; empty = next to the repo |
-| `prPolicy` | `none` | `none`, `push_branch` or `open_pr`; a project can set its own (Settings → Projects) |
-| `protectedBranches` | `main, master, production, preproduction*` | Branches no run ever pushes to; comma-separated, a trailing `*` matches any suffix; a project can set its own |
+| `prPolicy` | `none` | `none`, `push_branch` or `open_pr` |
+| `protectedBranches` | `main, master, production, preproduction*` | Branches no run ever pushes to; comma-separated, a trailing `*` matches any suffix |
 | `jiraBaseUrl` | empty | Jira site (e.g. `https://acme.atlassian.net`); a Jira link holding an issue key opens there, and a key written in a card text becomes a link |
 | `jiraProjectKeys` | empty | Jira project keys that become links in card texts (e.g. `PROJ, OPS`); empty = any `ABC-123` key |
 | `defaultModel` | `claude-opus-5-5` | Model of runs (`--model`) when the card does not choose; empty = Claude Code's default |

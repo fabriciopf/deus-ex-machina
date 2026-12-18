@@ -1,4 +1,4 @@
-/** Jira project keys of a comma list, upper-cased ("prod, ops" = PROD, OPS). Card #309. */
+/** Jira project keys of a comma list, upper-cased ("prod, stays2" = PROD, STAYS2). Card #309. */
 export function jiraKeyList(value: string | null | undefined): string[] {
   return String(value ?? '')
     .split(/[,\s]+/)

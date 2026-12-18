@@ -48,22 +48,6 @@ describe('plan usage (5h window)', () => {
     ctx.usage!.seedFromTranscripts(dir);
     expect(ctx.usage!.get()?.fiveHour?.utilization).toBe(0.38);
   });
-
-  it('stores Codex primary/secondary quota windows and rejects invalid or older payloads', () => {
-    const ctx = makeContext();
-    const payload = {
-      primary: { used_percent: 32, resets_at: 1794886800, window_minutes: 300 },
-      secondary: { used_percent: 15, resets_at: 1795356000, window_minutes: 10080 },
-    };
-    expect(ctx.usage!.updateCodex(payload, '2026-12-14T23:00:00.000Z')).toBe(true);
-    expect(ctx.usage!.updateCodex({ primary: { used_percent: 10, resets_at: 1794886800, window_minutes: 300 } }, '2026-12-14T22:00:00.000Z')).toBe(false);
-    expect(ctx.usage!.updateCodex({ primary: { used_percent: 10, resets_at: 1794886800, window_minutes: 0 } }, '2026-12-14T23:05:00.000Z')).toBe(false);
-    expect(ctx.usage!.getCodex()).toEqual({
-      primary: { utilization: 0.32, resetsAt: 1794886800, status: null, windowMinutes: 300 },
-      secondary: { utilization: 0.15, resetsAt: 1795356000, status: null, windowMinutes: 10080 },
-      observedAt: '2026-12-14T23:00:00.000Z',
-    });
-  });
 });
 
 describe('a run updates the header usage', () => {

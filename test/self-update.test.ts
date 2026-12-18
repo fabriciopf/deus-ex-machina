@@ -312,51 +312,6 @@ describe('applying the update (D89)', () => {
   });
 });
 
-describe('copies of the source Board made by the mirror (card #128)', () => {
-  /** What the mirror pushes (D66): the source Board's whole tree as one commit on top of the remote branch. */
-  function snapshot(files: Record<string, string | null>, source = 'abc1234', branch = 'master'): string {
-    for (const [f, content] of Object.entries(files)) {
-      if (content === null) fs.rmSync(path.join(dev, f), { force: true });
-      else write(dev, { [f]: content });
-    }
-    git(dev, 'add', '-A');
-    git(dev, 'commit', '-q', '-m', 'Card #9: algo do master', '-m', `Synced from the Board's ${branch} (${source}).`);
-    git(dev, 'push', '-q', 'origin', 'main');
-    return git(dev, 'rev-parse', 'HEAD');
-  }
-
-  it('keeps a feature the source Board does not have when its next copy arrives', async () => {
-    // First copy, then a feature that only this Board's line has, then a copy from a Board that lacks it.
-    snapshot({ 'src/shared.ts': 'export const v = 1;\n' }, '1111111');
-    // A copy from this Board's own line sits between them: it is not the base of the master's next copy.
-    const feature = snapshot({ 'src/feature.ts': 'export const feature = true;\n' }, '3333333', 'main');
-    await applyNow();
-    expect(head()).toBe(feature);
-    const mine = localCommit({ 'src/local.ts': 'export const mine = true;\n' });
-    const copy = snapshot({ 'src/feature.ts': null, 'src/shared.ts': 'export const v = 2;\n' }, '2222222');
-    expect((await updater.check()).ahead).toBe(1);
-    await applyNow();
-    expect(updater.state().failure).toBeNull();
-    expect(git(board, 'merge-base', '--is-ancestor', copy, 'main')).toBe('');
-    expect(git(board, 'merge-base', '--is-ancestor', mine, 'main')).toBe('');
-    expect(fs.existsSync(path.join(board, 'src', 'feature.ts'))).toBe(true);
-    expect(fs.readFileSync(path.join(board, 'src', 'shared.ts'), 'utf8')).toBe('export const v = 2;\n');
-    expect(fs.existsSync(path.join(board, 'src', 'local.ts'))).toBe(true);
-    const after = updater.state();
-    expect(after.behind).toBe(0);
-  });
-
-  it('stops on a conflict between the copy and a change made here, naming the files', async () => {
-    snapshot({ 'src/shared.ts': 'export const v = 1;\n' }, '1111111');
-    await applyNow();
-    const before = localCommit({ 'src/shared.ts': 'export const v = "local";\n' });
-    snapshot({ 'src/shared.ts': 'export const v = 2;\n' }, '2222222');
-    await applyNow();
-    expect(head()).toBe(before);
-    expect(updater.state().failure?.message).toMatch(/conflita com mudanças feitas neste Board em: `src\/shared.ts`/);
-  });
-});
-
 describe('automatic mode (D89)', () => {
   it('applies a new version on its own, and does not retry one that failed', async () => {
     ctx.config = { ...ctx.config, selfUpdate: 'auto', selfUpdateAuthors: 'test@example.com' };
@@ -400,10 +355,7 @@ describe('automatic mode (D89)', () => {
 });
 
 describe('automatic mode only applies commits it can trust (card #225)', () => {
-  // SSH signing (gpg.format=ssh) needs git >= 2.34 besides ssh-keygen (card #97).
-  const gitVersion = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
-  const gitSignsWithSsh = !!gitVersion && (Number(gitVersion[1]) > 2 || (Number(gitVersion[1]) === 2 && Number(gitVersion[2]) >= 34));
-  const hasSshKeygen = gitSignsWithSsh && spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
 
   /** An SSH key that signs commits in `dir`; `trusted` puts it in the install's allowed signers. */
   function signWith(dir: string, name: string, trusted: boolean): void {
@@ -536,43 +488,6 @@ describe('automatic mode only applies commits it can trust (card #225)', () => {
     expect(s.untrusted).toContain(merge.slice(0, 7));
     expect(updater.isBusy()).toBe(false);
     expect(head()).toBe(before);
-  });
-
-  it('applies a clean GitHub merge commit of a trusted author even without SSH signing (git < 2.38 fallback)', async () => {
-    auto('test@example.com');
-    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR sem assinatura";\n' });
-    const s = await updater.check();
-    expect(s.untrusted).toBeNull();
-    await updater.whenIdle();
-    expect(head()).toBe(merge);
-  });
-
-  it('refuses an evil merge commit of a trusted author even without SSH signing', async () => {
-    auto('test@example.com');
-    const before = head();
-    const merge = githubMerge({ 'src/ui/App.tsx': 'export const title = "via PR";\n' }, { 'src/evil.ts': 'export const x = 1;\n' });
-    const s = await updater.check();
-    expect(s.untrusted).toContain(merge.slice(0, 7));
-    expect(updater.isBusy()).toBe(false);
-    expect(head()).toBe(before);
-  });
-
-  it('does not give up on a commit with an SSH signature that this git cannot read', async () => {
-    // git before 2.34 aborts `log --format=%G?` on an SSH signature; the commit then counts as unsigned.
-    auto('test@example.com');
-    const tree = git(dev, 'rev-parse', 'HEAD^{tree}');
-    const parent = git(dev, 'rev-parse', 'HEAD');
-    const sig = ['-----BEGIN SSH SIGNATURE-----', 'U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg6WECXzOsQXyCnvslOsBCD8MmNq', '-----END SSH SIGNATURE-----'];
-    const body = [`tree ${tree}`, `parent ${parent}`, 'author Test <test@example.com> 1700000000 +0000', 'committer Test <test@example.com> 1700000000 +0000', `gpgsig ${sig[0]}`, ...sig.slice(1).map((l) => ` ${l}`), '', 'assinado por ssh', ''].join('\n');
-    const made = spawnSync('git', ['hash-object', '-w', '-t', 'commit', '--stdin'], { cwd: dev, input: body, encoding: 'utf8', windowsHide: true });
-    expect(made.status).toBe(0);
-    const sha = made.stdout.trim();
-    git(dev, 'update-ref', 'refs/heads/main', sha);
-    git(dev, 'push', '-q', 'origin', 'main');
-    const s = await updater.check();
-    expect(s.untrusted).toBeNull();
-    await updater.whenIdle();
-    expect(head()).toBe(sha);
   });
 
   it('does not check signatures in notify mode', async () => {

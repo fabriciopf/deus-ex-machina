@@ -9,7 +9,7 @@ import type { PromptKind } from './prompt.js';
  * rereading the whole previous session on every turn. A reply to a question and a retry stay on
  * --resume: the work stopped in the middle, and the reasoning of that session is what is missing.
  */
-export const HANDOFF_KINDS: readonly PromptKind[] = ['adjust', 'comment', 'midrun', 'requeue', 'merge'];
+export const HANDOFF_KINDS: readonly PromptKind[] = ['adjust', 'comment', 'midrun', 'requeue'];
 
 /** The mode a card uses: its own choice, else the settings. */
 export function effectiveResumeMode(card: Pick<Card, 'resumeMode'>, config: Pick<Config, 'resumeMode'>): ResumeMode {
@@ -54,16 +54,6 @@ function capStat(text: string): string {
   const lines = text.split('\n').filter((l) => l.trim());
   if (lines.length <= STAT_MAX + 1) return lines.join('\n');
   return `${lines.slice(0, STAT_MAX).join('\n')}\n… (+${lines.length - STAT_MAX - 1} arquivos)\n${lines.at(-1)}`;
-}
-
-/**
- * What the handoff compares the branch against: the branch of the card it depends on while that card is
- * not done (card #124, the dependent started from it), else the card's base branch or the default one.
- */
-export function handoffBase(card: Pick<Card, 'baseBranch' | 'baseCard'>, defaultBase: string): string {
-  const dep = card.baseCard;
-  if (dep?.branch && dep.status !== 'done') return dep.branch;
-  return card.baseBranch || defaultBase;
 }
 
 /**

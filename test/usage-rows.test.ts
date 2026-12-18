@@ -93,18 +93,6 @@ describe('usage ticker of the runner pill (D83)', () => {
       expect(both).toMatch(/Antigravity CLI: 57% da cota do Google usada \(gemini-3\.8-flash-low\)/);
       expect(usageTitle(snap(0.38, 0.12), NOW, agents(0, 1))).not.toMatch(/5 horas/);
     });
-
-    it('renders Codex quota windows when Codex is running or idle default', () => {
-      const codexSnap = {
-        observedAt: new Date(NOW - 2 * 60000).toISOString(),
-        primary: { utilization: 0.4, resetsAt: sec(NOW + 150 * 60000), status: null, windowMinutes: 300 },
-        secondary: { utilization: 0.25, resetsAt: sec(NOW + 84 * 3600000), status: null, windowMinutes: 10080 },
-      };
-      const withCodex = agents(0, 0, { codex: { running: 1, limit: 2, shown: true } });
-      expect(show(usageRows(snap(0.38, 0.12), NOW, withCodex, codexSnap))).toEqual(['codex 5 horas 40%', 'codex Semana 25%']);
-      expect(show(usageRows(snap(0.38, 0.12), NOW, agents(0, 0, { defaultAgent: 'codex' }), codexSnap))).toEqual(['codex 5 horas 40%', 'codex Semana 25%']);
-      expect(usageTitle(snap(0.38, 0.12), NOW, withCodex, codexSnap)).toMatch(/Uso do Codex, lido há 2 min: 5 horas: 40%, Semana: 25%/);
-    });
   });
 
   it('durations read in minutes, hours and days', () => {

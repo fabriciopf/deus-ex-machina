@@ -8,9 +8,9 @@ import path from 'node:path';
  * outside the run changes.
  *
  * `enabledPlugins` wants full keys (`name@marketplace`), and one plugin can come from more than one
- * place: `toolkit@acme` from the marketplace and `toolkit` synced by the organization (`toolkit@synced`).
- * Turning off only one of them loads the other (measured on 2026-11-22: 27 `toolkit:*` agents with
- * `toolkit@acme` off). So a rule by name turns off every key the name has.
+ * place: `ignite@stays` from the marketplace and `ignite` synced by the organization (`ignite@synced`).
+ * Turning off only one of them loads the other (measured on 2026-11-22: 27 `ignite:*` agents with
+ * `ignite@stays` off). So a rule by name turns off every key the name has.
  */
 
 export interface PluginInventory {

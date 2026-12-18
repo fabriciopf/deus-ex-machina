@@ -3,6 +3,7 @@
 // turns it into the series and numbers of the "Acompanhamento" view, in the viewer's local days.
 
 import type { Status } from './domain.js';
+import type { FlowTokenRun, TokenLimit } from './flow-tokens.js';
 
 export interface FlowCard {
   id: number;
@@ -28,6 +29,10 @@ export interface FlowHistory {
   moves: FlowMove[];
   archives: FlowArchive[];
   runs: FlowRun[];
+  /** Runs that counted tokens, by agent and model (card #643). Absent from a server older than the view. */
+  tokens?: FlowTokenRun[];
+  /** The plan limit in tokens, estimated from the readings the Claude Code runs kept (card #643); null without one. */
+  tokenLimit?: TokenLimit | null;
 }
 
 /** Who holds an open card: the stacks of the burndown, bottom to top. */
@@ -133,13 +138,13 @@ export function localDay(ms: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function startOfLocalDay(ms: number): number {
+export function startOfLocalDay(ms: number): number {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
 
-function addLocalDays(ms: number, n: number): number {
+export function addLocalDays(ms: number, n: number): number {
   const d = new Date(ms);
   d.setDate(d.getDate() + n);
   return d.getTime();

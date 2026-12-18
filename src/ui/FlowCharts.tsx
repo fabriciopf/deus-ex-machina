@@ -1,5 +1,6 @@
-// Small SVG charts of the "Acompanhamento" view (card #408): lines, stacked areas and paired columns
-// over days, with a crosshair tooltip and a legend. No chart library: the Board ships none.
+// Small SVG charts of the "Acompanhamento" view (card #408): lines, stacked areas, paired columns and
+// stacked columns (card #643) over days, with a crosshair tooltip, a legend and, optionally, a dashed
+// reference line (a limit). No chart library: the Board ships none.
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { locale, t } from './i18n';
 
@@ -59,7 +60,15 @@ function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, width];
 }
 
-export function Legend({ series }: { series: ChartSeries[] }) {
+/** A dashed horizontal line across the plot, such as a limit (card #643): its value and its name. */
+export interface RefLine {
+  value: number;
+  label: string;
+  /** Shown as the legend item's title. */
+  hint?: string;
+}
+
+export function Legend({ series, refLine }: { series: ChartSeries[]; refLine?: RefLine | null }) {
   return (
     <div className="flow-legend">
       {series.map((s) => (
@@ -68,11 +77,25 @@ export function Legend({ series }: { series: ChartSeries[] }) {
           {s.label}
         </span>
       ))}
+      {refLine && (
+        <span className="flow-legend-item" title={refLine.hint}>
+          <span className="flow-swatch-line" />
+          {refLine.label}
+        </span>
+      )}
     </div>
   );
 }
 
-type Kind = 'lines' | 'stacked' | 'columns';
+/** Numbers as the axes and the tooltip show them by default: whole, grouped in the UI language. */
+const plain = (v: number) => v.toLocaleString(locale());
+
+/** Left margin that fits the longest axis label: ~6.5 px a character at 11 px, plus the gap to the plot. */
+export function leftMargin(labels: string[]): number {
+  return Math.max(M.left, Math.ceil(Math.max(0, ...labels.map((l) => l.length)) * 6.5) + 10);
+}
+
+type Kind = 'lines' | 'stacked' | 'columns' | 'stackedColumns';
 
 interface FrameProps {
   kind: Kind;
@@ -81,28 +104,35 @@ interface FrameProps {
   /** Stacked areas: the tooltip and the end label also show the sum. */
   totalLabel?: string;
   ariaLabel: string;
+  /** How a value reads on the axis, in the tooltip and on the end label (default: whole, grouped). */
+  format?: (v: number) => string;
+  /** A dashed horizontal line, such as a limit; the axis grows to keep it in view. */
+  refLine?: RefLine | null;
 }
 
 /** One chart: axes, marks by kind, the hover crosshair and its tooltip. */
-export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FrameProps) {
+export function DayChart({ kind, days, series, totalLabel, ariaLabel, format = plain, refLine }: FrameProps) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const n = days.length;
-  const innerW = width - M.left - M.right;
-  const innerH = HEIGHT - M.top - M.bottom;
-  const stacks = kind === 'stacked' ? stackOf(series, n) : null;
-  const max = Math.max(0, ...(stacks ? stacks[stacks.length - 1] ?? [] : series.flatMap((s) => s.values)));
+  const stacked = kind === 'stacked' || kind === 'stackedColumns';
+  const banded = kind === 'columns' || kind === 'stackedColumns';
+  const stacks = stacked ? stackOf(series, n) : null;
+  const max = Math.max(0, refLine?.value ?? 0, ...(stacks ? stacks[stacks.length - 1] ?? [] : series.flatMap((s) => s.values)));
   const ticks = niceTicks(max);
+  const left = leftMargin(ticks.map(format));
+  const innerW = width - left - M.right;
+  const innerH = HEIGHT - M.top - M.bottom;
   const top = ticks[ticks.length - 1] || 1;
   const y = (v: number) => M.top + innerH - (v / top) * innerH;
   const band = innerW / Math.max(1, n);
   // Lines and areas put the days on points; columns in bands.
-  const x = (i: number) => (kind === 'columns' ? M.left + band * (i + 0.5) : n === 1 ? M.left + innerW / 2 : M.left + (innerW * i) / (n - 1));
+  const x = (i: number) => (banded ? left + band * (i + 0.5) : n === 1 ? left + innerW / 2 : left + (innerW * i) / (n - 1));
 
   const onMove = (e: PointerEvent<SVGRectElement>) => {
     const rect = (e.currentTarget.ownerSVGElement ?? e.currentTarget).getBoundingClientRect();
     const px = e.clientX - rect.left;
-    const i = kind === 'columns' ? Math.floor((px - M.left) / band) : n === 1 ? 0 : Math.round(((px - M.left) / innerW) * (n - 1));
+    const i = banded ? Math.floor((px - left) / band) : n === 1 ? 0 : Math.round(((px - left) / innerW) * (n - 1));
     setHover(Math.min(n - 1, Math.max(0, i)));
   };
 
@@ -116,7 +146,7 @@ export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FramePro
           <path d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           <circle cx={x(n - 1)} cy={y(last)} r={4} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
           <text x={x(n - 1) + 8} y={y(last) + 4} className="flow-end-label">
-            {last}
+            {format(last)}
           </text>
         </g>
       );
@@ -127,7 +157,7 @@ export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FramePro
       const lower = k ? stacks[k - 1] : new Array<number>(n).fill(0);
       const pts = upper.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
       const back = lower.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse();
-      const d = n === 1 ? `M${M.left},${y(upper[0])}H${M.left + innerW}V${y(lower[0])}H${M.left}Z` : `M${pts.join('L')}L${back.join('L')}Z`;
+      const d = n === 1 ? `M${left},${y(upper[0])}H${left + innerW}V${y(lower[0])}H${left}Z` : `M${pts.join('L')}L${back.join('L')}Z`;
       return <path key={s.key} d={d} fill={s.color} fillOpacity={0.85} stroke="var(--surface)" strokeWidth={1.5} strokeLinejoin="round" />;
     });
     const total = stacks[stacks.length - 1]?.[n - 1] ?? 0;
@@ -135,7 +165,7 @@ export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FramePro
       <>
         {marks}
         <text x={x(n - 1) + 8} y={y(total) + 4} className="flow-end-label">
-          {total}
+          {format(total)}
         </text>
       </>
     );
@@ -153,18 +183,38 @@ export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FramePro
         return <path key={`${s.key}-${i}`} d={d} fill={s.color} />;
       }),
     );
+  } else if (kind === 'stackedColumns' && stacks) {
+    // One column a day, the series stacked bottom to top with a 2 px surface gap between segments; only
+    // the top of the column is rounded (dataviz: rounded data-end, square at the baseline).
+    const bar = Math.max(2, Math.min(24, band * 0.7));
+    const GAP = 2;
+    marks = days.map((_, i) => {
+      const topK = series.reduce((found, s, k) => ((s.values[i] ?? 0) > 0 ? k : found), -1);
+      return series.map((s, k) => {
+        const v = s.values[i] ?? 0;
+        if (!v) return null;
+        const below = k ? stacks[k - 1][i] : 0;
+        const lo = y(below) - (below > 0 ? GAP / 2 : 0);
+        const hi = y(stacks[k][i]) + (k < topK ? GAP / 2 : 0);
+        if (lo - hi < 0.5) return null;
+        const l = x(i) - bar / 2;
+        const r = k === topK ? Math.min(4, bar / 2, lo - hi) : 0;
+        const d = `M${l},${lo}V${hi + r}Q${l},${hi} ${l + r},${hi}H${l + bar - r}Q${l + bar},${hi} ${l + bar},${hi + r}V${lo}Z`;
+        return <path key={`${s.key}-${i}`} d={d} fill={s.color} />;
+      });
+    });
   }
 
-  const tip = hover === null ? null : tooltipRows(series, stacks, hover, totalLabel);
+  const tip = hover === null ? null : tooltipRows(series, stacks, hover, totalLabel, format, refLine);
   const tipLeft = hover === null ? 0 : x(hover);
   return (
     <div className="flow-chart" ref={ref}>
       <svg width={width} height={HEIGHT} role="img" aria-label={ariaLabel} onPointerLeave={() => setHover(null)}>
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={M.left} x2={M.left + innerW} y1={y(v)} y2={y(v)} className="flow-grid" />
-            <text x={M.left - 6} y={y(v) + 4} textAnchor="end" className="flow-axis">
-              {v.toLocaleString(locale())}
+            <line x1={left} x2={left + innerW} y1={y(v)} y2={y(v)} className="flow-grid" />
+            <text x={left - 6} y={y(v) + 4} textAnchor="end" className="flow-axis">
+              {format(v)}
             </text>
           </g>
         ))}
@@ -174,11 +224,19 @@ export function DayChart({ kind, days, series, totalLabel, ariaLabel }: FramePro
           </text>
         ))}
         {marks}
+        {refLine && (
+          <g>
+            <line x1={left} x2={left + innerW} y1={y(refLine.value)} y2={y(refLine.value)} className="flow-ref-line" />
+            <text x={left + innerW + 6} y={y(refLine.value) + 4} className="flow-ref-label">
+              {format(refLine.value)}
+            </text>
+          </g>
+        )}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={M.top + innerH} className="flow-crosshair" />}
         {hover !== null &&
           kind === 'lines' &&
           series.map((s) => <circle key={s.key} cx={x(hover)} cy={y(s.values[hover] ?? 0)} r={4} fill={s.color} stroke="var(--surface)" strokeWidth={2} />)}
-        <rect x={M.left} y={M.top} width={innerW} height={innerH} fill="transparent" onPointerMove={onMove} onPointerDown={onMove} />
+        <rect x={left} y={M.top} width={innerW} height={innerH} fill="transparent" onPointerMove={onMove} onPointerDown={onMove} />
       </svg>
       {tip && hover !== null && (
         <div
@@ -203,7 +261,14 @@ function stackOf(series: ChartSeries[], n: number): number[][] {
   return out;
 }
 
-function tooltipRows(series: ChartSeries[], stacks: number[][] | null, i: number, totalLabel?: string): ReactNode {
+function tooltipRows(
+  series: ChartSeries[],
+  stacks: number[][] | null,
+  i: number,
+  totalLabel: string | undefined,
+  format: (v: number) => string,
+  refLine: RefLine | null | undefined,
+): ReactNode {
   // A stack reads top to bottom in the tooltip, like the chart.
   const ordered = stacks ? [...series].reverse() : series;
   return (
@@ -212,13 +277,20 @@ function tooltipRows(series: ChartSeries[], stacks: number[][] | null, i: number
         <div key={s.key} className="flow-tooltip-row">
           <span className="flow-swatch" style={{ background: s.color }} />
           <span className="grow">{s.label}</span>
-          <b>{s.values[i] ?? 0}</b>
+          <b>{format(s.values[i] ?? 0)}</b>
         </div>
       ))}
       {stacks && (
         <div className="flow-tooltip-row flow-tooltip-total">
           <span className="grow">{totalLabel ?? t('flow.total')}</span>
-          <b>{stacks[stacks.length - 1]?.[i] ?? 0}</b>
+          <b>{format(stacks[stacks.length - 1]?.[i] ?? 0)}</b>
+        </div>
+      )}
+      {refLine && (
+        <div className="flow-tooltip-row">
+          <span className="flow-swatch-line" />
+          <span className="grow">{refLine.label}</span>
+          <b>{format(refLine.value)}</b>
         </div>
       )}
     </>
@@ -226,7 +298,7 @@ function tooltipRows(series: ChartSeries[], stacks: number[][] | null, i: number
 }
 
 /** The chart's numbers as a table, behind a disclosure: the accessible and exact reading. */
-export function DataTable({ days, series, total }: { days: string[]; series: ChartSeries[]; total?: boolean }) {
+export function DataTable({ days, series, total, format = String }: { days: string[]; series: ChartSeries[]; total?: boolean; format?: (v: number) => string }) {
   return (
     <details className="flow-table">
       <summary>{t('flow.table.show')}</summary>
@@ -246,9 +318,9 @@ export function DataTable({ days, series, total }: { days: string[]; series: Cha
               <tr key={d}>
                 <td>{dayLabel(d, true)}</td>
                 {series.map((s) => (
-                  <td key={s.key}>{s.values[i] ?? 0}</td>
+                  <td key={s.key}>{format(s.values[i] ?? 0)}</td>
                 ))}
-                {total && <td>{series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)}</td>}
+                {total && <td>{format(series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))}</td>}
               </tr>
             ))}
           </tbody>

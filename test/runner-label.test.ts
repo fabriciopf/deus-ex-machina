@@ -73,7 +73,7 @@ describe('runner and session share one pill in the header (D83)', () => {
     const app = fs.readFileSync(new URL('../src/ui/App.tsx', import.meta.url), 'utf8');
     const pill = app.slice(app.indexOf('className="counter runner-usage"'));
     // The runner state goes along: the ticker shows the usage of the agents with runs going (card #198 review).
-    expect(pill).toMatch(/<UsageChip\b[^>]*usage=\{data\?\.usage \?\? null\}[^>]*codexUsage=\{data\?\.codexUsage \?\? null\}[^>]*agents=\{runner\}[^>]*\/>/);
+    expect(pill.indexOf('<UsageChip usage={data?.usage ?? null} agents={runner} />')).toBeGreaterThan(0);
     expect(pill.indexOf('<UsageChip')).toBeLessThan(pill.indexOf('<AgendaChip'));
     expect(app.match(/<UsageChip/g)).toHaveLength(1);
   });

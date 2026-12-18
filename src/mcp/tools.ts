@@ -132,8 +132,6 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
       ...(c.model ? { model: c.model } : {}),
       ...(c.effort ? { effort: c.effort } : {}),
       ...(c.agent ? { agent: c.agent } : {}),
-      // Only when the card depends on another (card #124).
-      ...(c.baseCardId ? { baseCardId: c.baseCardId, baseCardStatus: c.baseCard?.status ?? null } : {}),
     };
   };
 
@@ -213,7 +211,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         status: z.union([statusEnum, z.array(statusEnum)]).optional().describe(`Status: ${STATUSES.join(', ')}`),
         app: z.string().optional().describe('Nome do projeto (ex.: "NFS-e") ou nome da pasta dele'),
         label: z.string().optional().describe('Nome da label'),
-        repository: z.string().optional().describe('Nome de um repositório cadastrado (ex.: api, web, mobile)'),
+        repository: z.string().optional().describe('Nome de um repositório cadastrado (ex.: hdb, ignite, sms)'),
         owner: z.enum(['user', 'claude']).optional(),
         text: z.string().optional().describe('Busca no título e na descrição'),
         includeArchived: z.boolean().optional(),
@@ -283,7 +281,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         repositories: z
           .array(z.string())
           .optional()
-          .describe('Repositórios a que o card se refere, um ou vários, entre os cadastrados. Não é a pasta de trabalho (repoPath)'),
+          .describe('Repositórios a que o card se refere, um ou vários, entre os cadastrados (hdb, ignite, sms de início). Não é a pasta de trabalho (repoPath)'),
         owner: z
           .enum(['user', 'claude'])
           .optional()
@@ -295,7 +293,6 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
         agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
-        baseCardId: z.number().int().positive().nullable().optional().describe('Card de que este depende (ex.: uma fase que continua a anterior): o worktree nasce da branch dele e o merge só acontece depois que ele estiver concluído; null = a branch principal'),
       },
     },
     (args) =>
@@ -316,7 +313,6 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
             model: args.model,
             effort: args.effort,
             agent: args.agent,
-            baseCardId: args.baseCardId,
           },
           'claude',
           'mcp',
@@ -332,7 +328,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     'card_update',
     {
       description:
-        'Edita título, descrição, prioridade, prazo, projeto, pasta do repositório (repoPath), repositórios relacionados, labels, modelo, effort, agente ou card base (baseCardId) de um card. O dono não: só o usuário o troca, à mão.',
+        'Edita título, descrição, prioridade, prazo, projeto, pasta do repositório (repoPath), repositórios relacionados, labels, modelo, effort ou agente de um card. O dono não: só o usuário o troca, à mão.',
       inputSchema: {
         id: cardIdArg,
         title: z.string().optional(),
@@ -344,7 +340,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         repositories: z
           .array(z.string())
           .optional()
-          .describe('Substitui a lista de repositórios relacionados (nomes cadastrados, ex.: ["api", "mobile"]); [] limpa'),
+          .describe('Substitui a lista de repositórios relacionados (nomes cadastrados, ex.: ["hdb", "sms"]); [] limpa'),
         labels: z
           .array(z.string())
           .optional()
@@ -357,7 +353,6 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         model: z.string().nullable().optional().describe('Modelo das execuções deste card (ex.: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5); vazio ou null = o padrão da configuração'),
         effort: z.enum(EFFORT_ENUM).nullable().optional().describe('Effort das execuções deste card; null = o padrão da configuração'),
         agent: z.enum(['claude', 'antigravity', 'codex', 'openrouter', 'ollama']).nullable().optional().describe('Agente que executa o card: claude (Claude Code), antigravity (Antigravity CLI, do Google) codex (Codex CLI, da OpenAI), openrouter (Claude Code pelo OpenRouter) ou ollama (Claude Code com um modelo local do Ollama); null = o padrão da configuração'),
-        baseCardId: z.number().int().positive().nullable().optional().describe('Card de que este depende (ex.: uma fase que continua a anterior): o worktree nasce da branch dele e o merge só acontece depois que ele estiver concluído; null = a branch principal'),
       },
     },
     (args) =>
@@ -381,7 +376,6 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
             model: args.model,
             effort: args.effort,
             agent: args.agent,
-            baseCardId: args.baseCardId,
           },
           'claude',
         );
@@ -693,18 +687,14 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     'card_submit_for_review',
     {
       description:
-        'Entrega o trabalho: o card vai para "Em revisão" com o resumo. O resumo diz o que foi feito, onde está (arquivos, branch, links) e o que o usuário precisa conferir. ' +
-        'Se o repositório tiver .dexm/project.yml com check, o Board roda o check antes e recusa a entrega quando ele falha (a resposta traz a saída do erro).',
+        'Entrega o trabalho: o card vai para "Em revisão" com o resumo. O resumo diz o que foi feito, onde está (arquivos, branch, links) e o que o usuário precisa conferir.',
       inputSchema: { id: cardIdArg, summary: z.string().min(1) },
     },
     (args) =>
-      guard(async () => {
+      guard(() => {
         const id = resolveCardId(args.id);
         const unread = inboxBeforeEnding(id, 'card_submit_for_review');
         if (unread) return unread;
-        // "Em revisão" only with the project's check green (.dexm/project.yml, card #121).
-        const checked = ctx.project ? await ctx.project.check(id) : null;
-        if (checked && !checked.ok) return fail(checked.message ?? 'Entrega recusada pelo check do projeto.');
         const exec = ownExecution(id);
         s.addComment(id, { author: 'claude', bodyMd: args.summary, kind: 'run_summary', executionId: exec?.id ?? null });
         if (exec) ctx.db.prepare('UPDATE executions SET summary_md = ? WHERE id = ?').run(args.summary, exec.id);

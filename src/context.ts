@@ -9,8 +9,6 @@ import type { SlackWatcher } from './service/slack.js';
 import type { MailWatcher } from './service/mail.js';
 import type { AutomationEngine, AutomationService } from './service/automations.js';
 import type { PublishState, SelfUpdateState } from './shared/domain.js';
-import type { ProjectLifecycle } from './project/lifecycle.js';
-import type { MergeQueue } from './project/merge-queue.js';
 
 /** What the runner exposes to the API and the MCP server. Filled in by M3. */
 export interface RunnerControl {
@@ -61,10 +59,6 @@ export interface AppContext {
   automationEngine?: AutomationEngine;
   /** Publication of the Board's own improvements (D42). */
   publisher?: PublisherControl;
-  /** The project contract, `.dexm/project.yml` (card #121): setup, check, preview, teardown, sweep. */
-  project?: ProjectLifecycle;
-  /** The merge queue on approval, for projects with `autoMerge` (card #122). */
-  mergeQueue?: MergeQueue;
   /** Update of the Board from the remote it was cloned from (D89). */
   selfUpdate?: SelfUpdateControl;
   /** Arguments of the running `dexm start`, reused by the restart after a publication. */

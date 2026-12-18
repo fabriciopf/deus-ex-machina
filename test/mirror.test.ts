@@ -524,10 +524,7 @@ describe('mirror helpers', () => {
 });
 
 describe('signed public commits (card #225)', () => {
-  // SSH signing (gpg.format=ssh) needs git >= 2.34 besides ssh-keygen (card #97).
-  const gitVersion = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
-  const gitSignsWithSsh = !!gitVersion && (Number(gitVersion[1]) > 2 || (Number(gitVersion[1]) === 2 && Number(gitVersion[2]) >= 34));
-  const hasSshKeygen = gitSignsWithSsh && spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
+  const hasSshKeygen = spawnSync('ssh-keygen', ['-?'], { windowsHide: true }).error === undefined;
 
   it.skipIf(!hasSshKeygen)('signs the commit when the public checkout has commit.gpgsign, so installs in auto can verify it', async () => {
     const key = path.join(path.dirname(mirror), 'signing');

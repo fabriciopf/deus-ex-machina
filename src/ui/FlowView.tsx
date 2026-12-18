@@ -1,12 +1,15 @@
 // "Acompanhamento" view (card #408): a timeline of the board, like a burndown. Created, done and open
-// cards day by day, the numbers of the period against the one before, and where the work is stuck.
+// cards day by day, the numbers of the period against the one before, and where the work is stuck. Since
+// card #643 also the tokens by agent and model against the plan limit that stops a steady pace first.
 import { useEffect, useMemo, useState } from 'react';
-import type { App } from '../shared/domain';
+import { agentLabel, isAgentId, modelOptionsFor, type App } from '../shared/domain';
 import { FLOW_GROUPS, computeFlow, daysToZero, type FlowAppFilter, type FlowHistory, type FlowResult } from '../shared/flow';
+import { OTHER_SERIES, computeTokenUsage, type TokenLimit, type TokenSeries, type TokenUsage } from '../shared/flow-tokens';
 import { api } from './api';
-import { DataTable, DayChart, Legend, dayLabel, type ChartSeries } from './FlowCharts';
+import { DataTable, DayChart, Legend, dayLabel, type ChartSeries, type RefLine } from './FlowCharts';
 import { locale, statusLabel, t } from './i18n';
 import { cardClickHandlers } from './card-url';
+import { compactTokens } from './token-badge';
 
 /** Period choices, in days; null = since the first card. */
 export const FLOW_PERIODS = [7, 14, 30, 90, null] as const;
@@ -59,6 +62,22 @@ function fmtPct(x: number | null): string {
 
 const GROUP_COLORS = { you: 'var(--flow-s3)', agent: 'var(--flow-s4)', third: 'var(--flow-s5)', backlog: 'var(--flow-s6)' } as const;
 
+/** Colors of the token series by fixed slot (card #643): the palette in order; the last slot is "Outros". */
+const TOKEN_COLORS = ['var(--flow-s1)', 'var(--flow-s2)', 'var(--flow-s3)', 'var(--flow-s4)', 'var(--flow-s5)', 'var(--flow-s6)'] as const;
+
+/** "Claude Code · Opus 5.5": the agent and the model's name from the agent's list, else its id. */
+export function tokenSeriesLabel(s: Pick<TokenSeries, 'key' | 'agent' | 'model'>): string {
+  if (s.key === OTHER_SERIES || s.agent === null) return t('flow.tokens.other');
+  const options = isAgentId(s.agent) ? modelOptionsFor(s.agent) : [];
+  const model = s.model === null ? t('flow.tokens.defaultModel') : (options.find((m) => m.id === s.model)?.label ?? s.model);
+  return `${agentLabel(s.agent)} · ${model}`;
+}
+
+/** Day and time a window renews: "sex., 11:00". */
+function renewal(unixSec: number): string {
+  return new Date(unixSec * 1000).toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
 export function FlowView({ apps, reload, onOpen }: { apps: App[]; reload: unknown; onOpen: (id: number) => void }) {
   const [history, setHistory] = useState<FlowHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +116,10 @@ export function FlowView({ apps, reload, onOpen }: { apps: App[]; reload: unknow
   }, [prefs]);
 
   const result = useMemo(() => (history ? computeFlow(history, { days: prefs.period, app: prefs.app }) : null), [history, prefs]);
+  const tokens = useMemo(
+    () => (history && result ? computeTokenUsage(history, result, { days: prefs.period, app: prefs.app }) : null),
+    [history, result, prefs],
+  );
   const appById = new Map(apps.map((a) => [a.id, a]));
   const appName = (id: number | null) => (id === null ? t('flow.app.none') : (appById.get(id)?.name ?? `#${id}`));
 
@@ -151,7 +174,19 @@ export function FlowView({ apps, reload, onOpen }: { apps: App[]; reload: unknow
 
         {error && <p className="flow-error">{t('flow.error', { error })}</p>}
         {!result && !error && <p className="muted">{t('flow.loading')}</p>}
-        {result && <FlowBody result={result} period={prefs.period} appName={appName} showApps={prefs.app === null} allAging={allAging} setAllAging={setAllAging} onOpen={onOpen} />}
+        {result && (
+          <FlowBody
+            result={result}
+            tokens={tokens}
+            limit={history?.tokenLimit ?? null}
+            period={prefs.period}
+            appName={appName}
+            showApps={prefs.app === null}
+            allAging={allAging}
+            setAllAging={setAllAging}
+            onOpen={onOpen}
+          />
+        )}
       </div>
     </div>
   );
@@ -159,6 +194,8 @@ export function FlowView({ apps, reload, onOpen }: { apps: App[]; reload: unknow
 
 function FlowBody({
   result,
+  tokens,
+  limit,
   period,
   appName,
   showApps,
@@ -167,6 +204,8 @@ function FlowBody({
   onOpen,
 }: {
   result: FlowResult;
+  tokens: TokenUsage | null;
+  limit: TokenLimit | null;
   period: FlowPeriod;
   appName: (id: number | null) => string;
   showApps: boolean;
@@ -212,6 +251,7 @@ function FlowBody({
         <Tile label={t('flow.tile.review')} value={fmtDuration(n.reviewMedian)} sub={t('flow.tile.reviewSub', { n: inReview })} />
         <Tile label={t('flow.tile.firstPass')} value={fmtPct(n.firstPass)} sub={t('flow.tile.firstPassSub', { n: n.adjustments })} />
         <Tile label={t('flow.tile.runs')} value={n.runs} sub={t('flow.tile.runsSub', { n: n.questions })} />
+        {tokens && <LimitTile tokens={tokens} prev={prev} />}
       </div>
 
       <section className="flow-card">
@@ -242,6 +282,8 @@ function FlowBody({
           <DataTable days={dayKeys} series={daily} />
         </section>
       </div>
+
+      {tokens && <TokenSection days={dayKeys} tokens={tokens} limit={limit} />}
 
       <div className="flow-pair">
         <section className="flow-card">
@@ -303,6 +345,63 @@ function FlowBody({
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * The KPI of card #643: the share of what the plan limit allows in the period that the runs of the limit's
+ * agent used. Over 100% means a pace that, held, runs into the limit.
+ */
+function LimitTile({ tokens, prev }: { tokens: TokenUsage; prev: (value: string) => string | undefined }) {
+  const label = t('flow.tile.limit');
+  if (tokens.share === null || tokens.usable === null) return <Tile label={label} value={t('flow.none')} sub={t('flow.tile.limitNone')} />;
+  return (
+    <Tile
+      label={label}
+      value={fmtPct(tokens.share)}
+      sub={t('flow.tile.limitSub', { used: compactTokens(tokens.limited), usable: compactTokens(tokens.usable) })}
+      extra={tokens.sharePrev !== null ? prev(fmtPct(tokens.sharePrev)) : undefined}
+    />
+  );
+}
+
+/** Tokens by agent and model per day, stacked, with the dashed line of the limit spread over a day (card #643). */
+function TokenSection({ days, tokens, limit }: { days: string[]; tokens: TokenUsage; limit: TokenLimit | null }) {
+  const series: ChartSeries[] = tokens.series.map((s) => ({ key: s.key, label: tokenSeriesLabel(s), color: TOKEN_COLORS[s.slot] ?? TOKEN_COLORS[5], values: s.values }));
+  const windowName = limit ? t(`flow.tokens.window.${limit.window}`) : '';
+  const refLine: RefLine | null = limit
+    ? { value: limit.perDay, label: t(`flow.tokens.ref.${limit.window}`), hint: t(`flow.tokens.refHint.${limit.window}`, { capacity: compactTokens(limit.capacity) }) }
+    : null;
+  const exact = (v: number) => Math.round(v).toLocaleString(locale());
+  return (
+    <section className="flow-card">
+      <h3>{t('flow.tokens.title')}</h3>
+      <p className="muted small">{t('flow.tokens.note')}</p>
+      {series.length === 0 ? (
+        <p className="muted">{t('flow.tokens.empty')}</p>
+      ) : (
+        <>
+          <Legend series={series} refLine={refLine} />
+          <DayChart kind="stackedColumns" days={days} series={series} ariaLabel={t('flow.tokens.title')} format={compactTokens} refLine={refLine} />
+        </>
+      )}
+      {limit ? (
+        <p className="small flow-projection">
+          {t(limit.samples === 1 ? 'flow.tokens.estimateOne' : 'flow.tokens.estimate', { capacity: compactTokens(limit.capacity), window: windowName, n: limit.samples })}{' '}
+          {limit.otherPerDay !== null && t(`flow.tokens.other.${limit.window}`, { perDay: compactTokens(limit.otherPerDay) })}
+          {limit.current && (
+            <>
+              {' '}
+              {t('flow.tokens.now', { pct: Math.round(limit.current.utilization * 100), window: windowName, when: renewal(limit.current.resetsAt) })}
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="small flow-projection">{t('flow.tokens.noLimit')}</p>
+      )}
+      {tokens.undetailed > 0 && <p className="muted small flow-projection">{t('flow.tokens.undetailed', { n: tokens.undetailed })}</p>}
+      {series.length > 0 && <DataTable days={days} series={series} total={series.length > 1} format={exact} />}
+    </section>
   );
 }
 

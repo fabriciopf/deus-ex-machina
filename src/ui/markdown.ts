@@ -9,7 +9,7 @@ import { cardHref } from './card-url';
 export interface LinkContext {
   /** Jira site, e.g. https://acme.atlassian.net; '' = Jira keys stay as text. */
   jiraBaseUrl?: string;
-  /** Project keys that link (PROD, OPS); empty = any key outside NOT_JIRA_KEYS. */
+  /** Project keys that link (PROD, STAYS2); empty = any key outside NOT_JIRA_KEYS. */
   jiraProjectKeys?: string[];
 }
 
@@ -65,7 +65,7 @@ let cardRepos = new Map<string, string>();
 let cardRepository = '';
 
 /**
- * The open card's links and, optionally, the names of its Repositories field (api, web): a PR #N
+ * The open card's links and, optionally, the names of its Repositories field (hdb, ignite): a PR #N
  * with no repository in the text falls back to the card's only repository (card #449).
  */
 export function setCardLinks(urls: string[], repositoryNames: string[] = []): void {
@@ -80,7 +80,7 @@ export function setCardLinks(urls: string[], repositoryNames: string[] = []): vo
 /**
  * What the whole Board tells about the references (card #449): the highest card number, so that a
  * #N above it is a PR and not a card, and the GitHub links of every card, which give the owner of a
- * short reference (web#866 is acme/web#866) and the PR of a #N only one repository has.
+ * short reference (ignite#866 is stays-net/ignite#866) and the PR of a #N only one repository has.
  */
 let highestCardId = 0;
 let boardRepos = new Map<string, string>();
@@ -122,7 +122,7 @@ const FILE_URL = /^file:\/\/[^\s<>"`]+/i;
 const GITHUB_REF = /^([A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*)#(\d+)(?![\w-])/;
 const JIRA_KEY = /^([A-Z]{2}[A-Z0-9]{0,8})-([1-9]\d{0,6})(?![\w-])/;
 const CARD_REF = /^#(\d{1,6})(?![\w-])/;
-/** Repository and number without the owner (web#866), as the agents write a PR (card #449). */
+/** Repository and number without the owner (ignite#866), as the agents write a PR (card #449). */
 const SHORT_REF = /^([A-Za-z][\w.-]*)#(\d+)(?![\w-])/;
 /** The Board's own address for a card (a link the agents add: dexm://card/316). */
 const BOARD_CARD_URL = /^dexm:\/\/card\/(\d{1,6})(?![\w-])/i;
@@ -173,7 +173,7 @@ export interface LinkTarget {
 
 /**
  * Target of a link the card keeps (kind pr, jira, file or url), written the way people and agents
- * write it: a URL, owner/repo#N, web#N, a Jira key, a path, dexm://card/N or "card #N".
+ * write it: a URL, owner/repo#N, ignite#N, a Jira key, a path, dexm://card/N or "card #N".
  */
 export function linkTarget(kind: string, value: string): LinkTarget | null {
   const v = (value ?? '').trim();
@@ -213,7 +213,7 @@ interface RefToken extends Tokens.Generic {
   href?: string;
   path?: string;
   cardId?: number;
-  /** A reference to a GitHub repository (owner/repo#N, web#N): owner/repo, or '' when unknown. */
+  /** A reference to a GitHub repository (owner/repo#N, ignite#N): owner/repo, or '' when unknown. */
   repo?: string;
 }
 
@@ -240,7 +240,7 @@ const autoref: TokenizerAndRendererExtension = {
     if ((m = GITHUB_REF.exec(src))) {
       return { type: 'autoref', raw: m[0], text: m[0], href: githubIssue(m[1]!, m[2]!), repo: m[1]! };
     }
-    // web#866: the owner comes from a GitHub link of the card or the Board; without one it stays text.
+    // ignite#866: the owner comes from a GitHub link of the card or the Board; without one it stays text.
     if ((m = SHORT_REF.exec(src))) {
       const repo = repoOf(m[1]!);
       return repo
@@ -290,7 +290,7 @@ let walk = { before: '', repo: '', textRepo: '' };
  * A bare #N the tokenizer took for a card, decided with the text before it (card #449). It stays a
  * card after "card" or when no PR context exists and N is a card number. It is a PR after "PR",
  * "pull request" or "issue", and when N is above the highest card. Then it opens, in this order: the
- * PR of the repository named earlier in the block (web#1002, then #1004), the PR of the only
+ * PR of the repository named earlier in the block (ignite#1002, then #1004), the PR of the only
  * repository of the Board with that number, the PR of the repository last named in the text, or the
  * PR of the card's own repository. With none of them it stays text instead of opening a card that
  * does not exist. (A #N among the card's own links was already settled by the tokenizer.)

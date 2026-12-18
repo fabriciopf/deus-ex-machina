@@ -1,11 +1,11 @@
 /**
  * Plugins of a Claude Code run (D128). Three layers say which plugins a run loads: the settings, the
- * card's project and the card. Each layer is a short text of rules, `-vercel -toolkit` in the settings,
- * `+toolkit` on the Toolkit project, `+vercel` on a card that needs it. The last layer that names a plugin
+ * card's project and the card. Each layer is a short text of rules, `-vercel -ignite` in the settings,
+ * `+ignite` on the Ignite project, `+vercel` on a card that needs it. The last layer that names a plugin
  * decides. A layer that names nothing changes nothing, so the user's own settings.json decides.
  *
- * A rule names a plugin by its name (`toolkit`), which covers every marketplace it comes from
- * (`toolkit@acme` and the organization's `toolkit@synced`), or by its full key (`vercel@claude-plugins-official`).
+ * A rule names a plugin by its name (`ignite`), which covers every marketplace it comes from
+ * (`ignite@stays` and the organization's `ignite@synced`), or by its full key (`vercel@claude-plugins-official`).
  */
 
 export interface PluginRule {

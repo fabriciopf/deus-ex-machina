@@ -11,17 +11,17 @@ import { makeContext, tempDir } from './helpers.js';
 
 // Card #231 (D128): plugins of a run per settings, project and card, through `--settings` with its own enabledPlugins.
 
-/** A Claude Code home like the user's: vercel from the official marketplace, toolkit twice (marketplace and synced). */
+/** A Claude Code home like the user's: vercel from the official marketplace, ignite twice (marketplace and synced). */
 function fakeClaudeHome(): string {
   const home = tempDir('cb-claude-home-');
   const plugins = path.join(home, 'plugins');
-  fs.mkdirSync(path.join(plugins, 'synced', 'org-1', 'toolkit~g2'), { recursive: true });
+  fs.mkdirSync(path.join(plugins, 'synced', 'org-1', 'ignite~g2'), { recursive: true });
   fs.writeFileSync(
     path.join(plugins, 'installed_plugins.json'),
-    JSON.stringify({ version: 2, plugins: { 'vercel@claude-plugins-official': [{}], 'toolkit@acme': [{}], 'figma@claude-plugins-official': [{}] } }),
+    JSON.stringify({ version: 2, plugins: { 'vercel@claude-plugins-official': [{}], 'ignite@stays': [{}], 'figma@claude-plugins-official': [{}] } }),
   );
-  fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'), JSON.stringify({ 'claude-plugins-official': {}, acme: {} }));
-  fs.writeFileSync(path.join(plugins, 'synced', 'org-1', 'toolkit~g2.meta.json'), '{}');
+  fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'), JSON.stringify({ 'claude-plugins-official': {}, stays: {} }));
+  fs.writeFileSync(path.join(plugins, 'synced', 'org-1', 'ignite~g2.meta.json'), '{}');
   fs.writeFileSync(path.join(plugins, 'synced', 'org-1', 'core.meta.json'), '{}');
   fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ enabledPlugins: { 'vercel@claude-plugins-official': true, 'mgmt@synced': false } }));
   return home;
@@ -29,10 +29,10 @@ function fakeClaudeHome(): string {
 
 describe('plugin rules', () => {
   it('reads +name and -name, by name or by full key', () => {
-    expect(parsePluginRules('-vercel, +toolkit  -figma@claude-plugins-official')).toEqual({
+    expect(parsePluginRules('-vercel, +ignite  -figma@claude-plugins-official')).toEqual({
       rules: [
         { on: false, name: 'vercel' },
-        { on: true, name: 'toolkit' },
+        { on: true, name: 'ignite' },
         { on: false, name: 'figma@claude-plugins-official' },
       ],
       invalid: [],
@@ -41,16 +41,16 @@ describe('plugin rules', () => {
   });
 
   it('saves one rule per plugin, the last written wins, and refuses a token without a sign', () => {
-    expect(normalizePluginRules(' -vercel,+toolkit -vercel ')).toBe('+toolkit -vercel');
+    expect(normalizePluginRules(' -vercel,+ignite -vercel ')).toBe('+ignite -vercel');
     expect(normalizePluginRules('')).toBe('');
     expect(() => normalizePluginRules('vercel')).toThrow(/\+nome ou -nome/);
   });
 
   it('settings, then project, then card: the last layer that names a plugin decides', () => {
-    const rules = resolvePluginRules(['-vercel -toolkit', '+toolkit', null, '+vercel -figma']);
+    const rules = resolvePluginRules(['-vercel -ignite', '+ignite', null, '+vercel -figma']);
     expect([...rules]).toEqual([
       ['vercel', true],
-      ['toolkit', true],
+      ['ignite', true],
       ['figma', false],
     ]);
     expect(resolvePluginRules(['', null, undefined]).size).toBe(0);
@@ -64,24 +64,24 @@ describe('enabledPlugins of a run', () => {
     expect(inventory.keys).toEqual([
       'core@synced',
       'figma@claude-plugins-official',
+      'ignite@stays',
+      'ignite@synced',
       'mgmt@synced',
-      'toolkit@acme',
-      'toolkit@synced',
       'vercel@claude-plugins-official',
     ]);
-    expect(inventory.marketplaces).toEqual(['acme', 'claude-plugins-official', 'synced']);
+    expect(inventory.marketplaces).toEqual(['claude-plugins-official', 'stays', 'synced']);
   });
 
-  it('a name turned off covers every place it may come from, toolkit@synced included', () => {
-    expect(enabledPluginsFor(new Map([['toolkit', false]]), inventory)).toEqual({
-      'toolkit@claude-plugins-official': false,
-      'toolkit@acme': false,
-      'toolkit@synced': false,
+  it('a name turned off covers every place it may come from, ignite@synced included', () => {
+    expect(enabledPluginsFor(new Map([['ignite', false]]), inventory)).toEqual({
+      'ignite@claude-plugins-official': false,
+      'ignite@stays': false,
+      'ignite@synced': false,
     });
   });
 
   it('a name turned on covers only the installed keys', () => {
-    expect(enabledPluginsFor(new Map([['toolkit', true]]), inventory)).toEqual({ 'toolkit@acme': true, 'toolkit@synced': true });
+    expect(enabledPluginsFor(new Map([['ignite', true]]), inventory)).toEqual({ 'ignite@stays': true, 'ignite@synced': true });
     expect(enabledPluginsFor(new Map([['notinstalled', true]]), inventory)).toEqual({});
   });
 
@@ -130,7 +130,7 @@ describe('runs get --settings with the resolved plugins', () => {
   });
 
   beforeEach(() => {
-    ctx.config.runPlugins = '-vercel -toolkit';
+    ctx.config.runPlugins = '-vercel -ignite';
   });
 
   it('no rules in any layer: no --settings, the user settings.json decides alone', async () => {
@@ -139,7 +139,7 @@ describe('runs get --settings with the resolved plugins', () => {
     expect(args).not.toContain('--settings');
   });
 
-  it('a card outside Toolkit loads neither toolkit nor vercel', async () => {
+  it('a card outside Ignite loads neither ignite nor vercel', async () => {
     const args = await run();
     const file = flag(args, '--settings')!;
     expect(path.basename(file)).toBe('settings.json');
@@ -147,11 +147,11 @@ describe('runs get --settings with the resolved plugins', () => {
     expect(fs.existsSync(path.join(path.dirname(file), 'mcp.json'))).toBe(true);
     expect(settingsOf(args)).toEqual({
       enabledPlugins: {
-        'toolkit@claude-plugins-official': false,
-        'toolkit@acme': false,
-        'toolkit@synced': false,
+        'ignite@claude-plugins-official': false,
+        'ignite@stays': false,
+        'ignite@synced': false,
         'vercel@claude-plugins-official': false,
-        'vercel@acme': false,
+        'vercel@stays': false,
         'vercel@synced': false,
       },
     });
@@ -159,18 +159,18 @@ describe('runs get --settings with the resolved plugins', () => {
     expect(Object.keys(settingsOf(args))).toEqual(['enabledPlugins']);
   });
 
-  it('a card of the Toolkit project turns toolkit back on; vercel stays off', async () => {
-    const toolkit = ctx.service.createApp({ name: 'Toolkit', plugins: '+toolkit' });
-    expect(toolkit.plugins).toBe('+toolkit');
-    const s = settingsOf(await run({ appId: toolkit.id }));
-    expect(s.enabledPlugins).toMatchObject({ 'toolkit@acme': true, 'toolkit@synced': true, 'vercel@claude-plugins-official': false });
-    expect(s.enabledPlugins['toolkit@claude-plugins-official']).toBeUndefined();
+  it('a card of the Ignite project turns ignite back on; vercel stays off', async () => {
+    const ignite = ctx.service.createApp({ name: 'Ignite', plugins: '+ignite' });
+    expect(ignite.plugins).toBe('+ignite');
+    const s = settingsOf(await run({ appId: ignite.id }));
+    expect(s.enabledPlugins).toMatchObject({ 'ignite@stays': true, 'ignite@synced': true, 'vercel@claude-plugins-official': false });
+    expect(s.enabledPlugins['ignite@claude-plugins-official']).toBeUndefined();
   });
 
   it('the card wins over the project and the settings', async () => {
-    const app2 = ctx.service.createApp({ name: 'Outro', plugins: '+toolkit' });
-    const s = settingsOf(await run({ appId: app2.id, plugins: '+vercel -toolkit' }));
-    expect(s.enabledPlugins).toMatchObject({ 'vercel@claude-plugins-official': true, 'toolkit@acme': false, 'toolkit@synced': false });
+    const app2 = ctx.service.createApp({ name: 'Outro', plugins: '+ignite' });
+    const s = settingsOf(await run({ appId: app2.id, plugins: '+vercel -ignite' }));
+    expect(s.enabledPlugins).toMatchObject({ 'vercel@claude-plugins-official': true, 'ignite@stays': false, 'ignite@synced': false });
   });
 
   it('the settings file never touches the user settings.json', async () => {
@@ -198,8 +198,8 @@ describe('plugin rules are saved normalized and checked', () => {
   const ctx = makeContext();
 
   it('card: create and update normalize; a token without a sign is refused', () => {
-    const card = ctx.service.createCard({ title: 'x', plugins: ' +vercel,-toolkit ' }, 'user', 'manual');
-    expect(card.plugins).toBe('+vercel -toolkit');
+    const card = ctx.service.createCard({ title: 'x', plugins: ' +vercel,-ignite ' }, 'user', 'manual');
+    expect(card.plugins).toBe('+vercel -ignite');
     expect(ctx.service.updateCard(card.id, { plugins: '-vercel' }, 'user').plugins).toBe('-vercel');
     expect(ctx.service.updateCard(card.id, { plugins: '' }, 'user').plugins).toBeNull();
     expect(() => ctx.service.updateCard(card.id, { plugins: 'vercel' }, 'user')).toThrow(/\+nome ou -nome/);
@@ -208,9 +208,9 @@ describe('plugin rules are saved normalized and checked', () => {
   it('project: create and update normalize; invalid is refused', () => {
     const app = ctx.service.createApp({ name: 'P' });
     expect(app.plugins).toBe('');
-    expect(ctx.service.updateApp(app.id, { plugins: '+toolkit +toolkit' }).plugins).toBe('+toolkit');
-    expect(ctx.service.updateApp(app.id, { name: 'P2' }).plugins).toBe('+toolkit');
-    expect(() => ctx.service.updateApp(app.id, { plugins: 'toolkit' })).toThrow(/\+nome ou -nome/);
+    expect(ctx.service.updateApp(app.id, { plugins: '+ignite +ignite' }).plugins).toBe('+ignite');
+    expect(ctx.service.updateApp(app.id, { name: 'P2' }).plugins).toBe('+ignite');
+    expect(() => ctx.service.updateApp(app.id, { plugins: 'ignite' })).toThrow(/\+nome ou -nome/);
   });
 
   it('a split task inherits the plugins of its card', () => {
@@ -221,7 +221,7 @@ describe('plugin rules are saved normalized and checked', () => {
 
   it('settings: runPlugins is normalized on save and refuses a token without a sign', () => {
     expect(DEFAULT_CONFIG.runPlugins).toBe('');
-    expect(saveConfig(DEFAULT_CONFIG, { runPlugins: '-vercel,-toolkit' }).runPlugins).toBe('-vercel -toolkit');
+    expect(saveConfig(DEFAULT_CONFIG, { runPlugins: '-vercel,-ignite' }).runPlugins).toBe('-vercel -ignite');
     expect(() => saveConfig(DEFAULT_CONFIG, { runPlugins: 'vercel' })).toThrow(/\+nome ou -nome/);
   });
 });

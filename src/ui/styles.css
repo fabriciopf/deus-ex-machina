@@ -3416,9 +3416,13 @@ html[data-busy] body::before {
 /* ---------- Acompanhamento (card #408) ---------- */
 
 /* Chart series: the validated reference categorical palette (dataviz skill), stepped per theme.
-   s1/s2 are created/done in every chart; s3-s6 are the open groups of the burndown. */
+   s1/s2 are created/done in every chart; s3-s6 are the open groups of the burndown.
+   The whole width of the window (comment on card #643), like Settings and Automations: the charts
+   measure their own width, so a wide screen only makes the days wider. The page is the container
+   the number tiles measure. */
 .flow-page {
-  max-width: 1280px;
+  max-width: none;
+  container: flow / inline-size;
   --flow-s1: #2a78d6;
   --flow-s2: #eb6834;
   --flow-s3: #1baf7a;
@@ -3502,11 +3506,33 @@ html[data-busy] body::before {
   color: var(--danger);
 }
 
+/* The number tiles split the row evenly (comment on card #643): all in one row once eight fit at
+   170 px (8 x 170 + 7 x 10 gaps = 1430), else four per row, two on a phone and one on the narrowest.
+   An auto-fill grid left 7 + 1 at 1440 px, the last tile alone beside an empty gap. auto-fit, not
+   auto-fill, in the wide step: the tiles stretch over the row instead of leaving empty tracks. */
 .flow-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 14px;
+}
+
+@container flow (min-width: 350px) {
+  .flow-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container flow (min-width: 710px) {
+  .flow-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container flow (min-width: 1430px) {
+  .flow-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
 }
 
 .flow-tile,
@@ -3620,6 +3646,29 @@ html[data-busy] body::before {
 .flow-crosshair {
   stroke: var(--text-muted);
   stroke-width: 1;
+}
+
+/* A limit across the plot (card #643): dashed ink, the one dashed rule of the charts, so it reads as a
+   threshold and never as a grid line or a series. */
+.flow-ref-line {
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.flow-ref-label {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-swatch-line {
+  width: 16px;
+  height: 0;
+  border-top: 2px dashed var(--text);
+  flex: none;
+  display: inline-block;
 }
 
 .flow-tooltip {

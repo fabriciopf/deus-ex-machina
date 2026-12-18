@@ -71,8 +71,9 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
     };
   });
 
-  // History of the lists for the "Acompanhamento" view (card #408); the view computes the series.
-  app.get('/api/flow', async () => flowHistory(ctx.db));
+  // History of the lists for the "Acompanhamento" view (card #408); the view computes the series. The
+  // tokens of the runs and the plan limit estimated from them come along (card #643).
+  app.get('/api/flow', async () => flowHistory(ctx.db, { weights: ctx.service.tokenWeights, usage: ctx.usage?.get() ?? null }));
 
   // ---------- publication of the Board itself (D42) ----------
 

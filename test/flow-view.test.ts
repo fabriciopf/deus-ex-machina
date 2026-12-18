@@ -44,4 +44,23 @@ describe('Acompanhamento view (card #408)', () => {
     const view = readFileSync(new URL('../src/ui/FlowView.tsx', import.meta.url), 'utf8');
     expect(view).toContain("'/api/flow'");
   });
+
+  it('uses the whole width of the window, with the number tiles stretched over the row (card #643)', () => {
+    const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+    const page = css.match(/\n\.flow-page \{([^}]*)\}/)?.[1] ?? '';
+    expect(page).toMatch(/max-width: none;/);
+    expect(page).not.toMatch(/max-width: \d/);
+    expect(page).toMatch(/container: flow \/ inline-size;/);
+    // The tiles split evenly by the page width: 1, 2, 4, then all in one row; never an auto-fill
+    // grid, which left 7 + 1 at 1440 px.
+    const steps = [...css.matchAll(/@container flow \(min-width: (\d+)px\) \{\s*\.flow-tiles \{\s*grid-template-columns: ([^;]+);/g)].map((m) => [Number(m[1]), m[2]]);
+    expect(steps).toEqual([
+      [350, 'repeat(2, minmax(0, 1fr))'],
+      [710, 'repeat(4, minmax(0, 1fr))'],
+      [8 * 170 + 7 * 10, 'repeat(auto-fit, minmax(170px, 1fr))'],
+    ]);
+    const tiles = css.match(/\n\.flow-tiles \{([^}]*)\}/)?.[1] ?? '';
+    expect(tiles).toMatch(/grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).not.toMatch(/\.flow-tiles \{[^}]*auto-fill/);
+  });
 });

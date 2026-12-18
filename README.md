@@ -270,7 +270,8 @@ With `autoPublish` on, a card whose branch lives in the Board's own repository i
 
 **Tracking**, the first item of the header menu (☰), shows the board over time, like a burndown. Pick a period (7, 14, 30 or 90 days, or everything) and a project. The view rebuilds each day from the list changes the Board already records, so it needs no setup and covers the whole history.
 
-- **Numbers of the period**, next to the period of the same length before it: cards created and done, open now (and at the start), lead time from creation to approval (median and p85), the wait in "In review", the share approved without changes, and the agent runs.
+- **Numbers of the period**, next to the period of the same length before it: cards created and done, open now (and at the start), lead time from creation to approval (median and p85), the wait in "In review", the share approved without changes, the agent runs, and the share of the plan limit the runs used.
+- **Tokens by agent and model**: the price-weighted tokens of the runs per day, stacked by agent and model, against a dashed line with the plan limit that stops a steady pace first, spread over a day (for Claude Code, the weekly limit divided by 7). Claude Code reports its plan only as a share of each window, so the limit in tokens is estimated from the readings every run keeps: the Board's tokens in a window divided by the share it used. Sessions outside the Board also use the plan, so the real limit is at least the estimate.
 - **Open by situation (burndown)**: open cards at the end of each day, stacked by who has the turn (you, the agent, others, not started), with how long it takes to reach zero if the pace holds.
 - **Created × done**: cumulative lines (the gap is how much the open work grew) and the daily pace.
 - **Stuck the longest**: open cards by time in their current list, and a table by project.

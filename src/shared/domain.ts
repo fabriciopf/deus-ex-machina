@@ -203,6 +203,9 @@ export const EFFORT_LABELS: Record<EffortLevel, string> = {
 /** Models offered on the settings screen and on the card; config.json also takes any other id or alias. */
 export const MODEL_OPTIONS: { id: string; label: string }[] = [
   { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+  { id: 'claude-haiku-5-6', label: 'Haiku 5.6' },
+  { id: 'claude-fable-5-6', label: 'Fable 5.6' },
   { id: 'claude-opus-5-5', label: 'Opus 5.5' },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
   { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },

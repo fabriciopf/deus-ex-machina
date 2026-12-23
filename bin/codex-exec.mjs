@@ -107,6 +107,13 @@ function startItem(item) {
 }
 
 function onEvent(ev) {
+  const rateLimits = ev.type === 'event_msg' && ev.payload?.type === 'token_count'
+    ? ev.payload.info?.rate_limits
+    : ev.type === 'token_count' ? ev.info?.rate_limits : null;
+  if (rateLimits) {
+    emit({ type: 'codex_rate_limit_event', rate_limits: rateLimits });
+    return;
+  }
   switch (ev.type) {
     case 'thread.started':
       sessionId = ev.thread_id ?? sessionId;

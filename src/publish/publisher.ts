@@ -11,6 +11,7 @@ import { canonicalDir, git, gitShow, linkDir, runCommand, samePath, spawnDetache
 import { CLI_NAME, isBoardEnvKey } from '../shared/brand.js';
 import { countTestFiles, failedTestFiles, progressDetail, testProgress } from './test-progress.js';
 import { INTEGRATION_TESTS, testScope, UNIT_ONLY_ARGS, type TestScope } from './test-scope.js';
+import { isLaunchdProcess } from './relaunch.js';
 
 /**
  * Publication of the Board's own improvements (D42). A delivered card of the Board's repo enters the
@@ -245,16 +246,21 @@ export class Publisher {
   }
 
   /**
-   * A card that reaches the Board's repo only through its project (no repoPath): the run works in a
-   * worktree and branch it created itself (card #66). Find its `cb/<id>-*` branch with commits not
-   * published yet, and record repo, branch and worktree on the card, so the rest of the flow
+   * A card that reaches the Board's repo only through its project (no repoPath), or with no repo nor
+   * project at all (card #53): the run works in a worktree and branch it created itself (card #66).
+   * Find its `cb/<id>-*` branch with commits not published yet, and record repo, branch and worktree on the card, so the rest of the flow
    * (publication, removal on "Concluída", reopening) treats it like a card the runner prepared.
    */
   adoptBranch(card: Card): Card {
     if (card.repoPath && card.branch) return card;
     const projectPath = card.appId ? this.ctx.service.listApps(true).find((a) => a.id === card.appId)?.path : null;
-    if (!this.inSelfRepo(card.repoPath) && !this.inSelfRepo(projectPath)) return card;
-    const repo = this.selfRepo() as string;
+    // A card with no repo of its own, whose project is missing or not a git repo (card #53: delivered
+    // before a project was set, run from the parent folder), still owns the cb/<id>-* branch it made
+    // in the Board's repo: card ids are unique, so no other card's run can have created it.
+    const unattached = !card.repoPath && (!projectPath || !commonDir(path.resolve(expandHome(projectPath))));
+    if (!this.inSelfRepo(card.repoPath) && !this.inSelfRepo(projectPath) && !unattached) return card;
+    const repo = this.selfRepo();
+    if (!repo) return card;
     const target = this.ctx.config.publishBranch;
     const refs = git(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', `refs/heads/cb/${card.id}-*`]);
     if (!refs.ok) return card;
@@ -902,7 +908,8 @@ export class Publisher {
     const bin = path.join(repo, 'bin', `${CLI_NAME}.mjs`);
     const startArgs = this.ctx.startArgs ?? ['start'];
     const mode = this.restartMode();
-    spawnDetached(process.execPath, [bin, 'relaunch', '--wait-pid', String(process.pid), '--mode', mode, '--', ...startArgs], {
+    const managed = isLaunchdProcess() ? ['--managed'] : [];
+    spawnDetached(process.execPath, [bin, 'relaunch', '--wait-pid', String(process.pid), '--mode', mode, ...managed, '--', ...startArgs], {
       cwd: repo,
       logFile: path.join(boardHome(), 'publish.log'),
     });

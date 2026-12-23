@@ -74,6 +74,7 @@ describe('Codex CLI as an agent', () => {
       'sandbox_workspace_write.writable_roots=["C:\\\\repo\\\\a"]',
       'mcp_servers.dexm.url="http://127.0.0.1:4317/mcp"',
       'mcp_servers.dexm.http_headers={ "x-dexm-card" = "7", "x-dexm-execution" = "9" }',
+      'mcp_servers.dexm.default_tools_approval_mode="approve"',
     ]);
     expect(codexOptions({ ...base, card: { ...card, permissionMode: 'plan' } as Card }).options).toContain('sandbox_mode="read-only"');
     const free = codexOptions({ ...base, card: { ...card, dangerousAllowed: true } as Card }).options;

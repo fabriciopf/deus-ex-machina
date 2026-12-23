@@ -26,6 +26,7 @@ function fake(opts: { opens?: boolean; up?: (f: Fake) => boolean; alive?: (elaps
       clock += ms;
     },
     config: () => ({ port: 4317, host: '127.0.0.1' }),
+    isManaged: () => false,
     openWindow: async (inner) => {
       f.windows.push(inner);
       return opts.opens ?? true;
@@ -104,6 +105,31 @@ describe('relaunch (restart of a publication)', () => {
     expect(log).toMatch(/ainda está vivo depois de 2 min/);
     expect(log).not.toMatch(/servidor novo respondendo/);
     expect(f.background).toEqual([]);
+  });
+
+  it('waits for a service manager (e.g. launchd) without spawning a duplicate server', async () => {
+    let checks = 0;
+    const f = fake({
+      up: () => {
+        checks++;
+        return checks >= 2;
+      },
+    });
+    delete f.deps.isManaged;
+    await relaunch(['--wait-pid', '100', '--mode', 'background', '--managed', '--', 'start'], f.deps);
+    expect(f.windows).toEqual([]);
+    expect(f.background).toEqual([]);
+    expect(f.logs.join('\n')).toMatch(/servidor novo respondendo em http:\/\/127\.0\.0\.1:4317\/health/);
+  });
+
+  it('falls back to background start when a service manager does not bring the server up in time', async () => {
+    const f = fake({ up: (s) => s.background.length > 0 });
+    delete f.deps.isManaged;
+    await relaunch(['--wait-pid', '100', '--mode', 'background', '--managed', '--', 'start'], f.deps);
+    expect(f.background).toEqual([['start']]);
+    const log = f.logs.join('\n');
+    expect(log).toMatch(/gerenciador de serviços não subiu o servidor/);
+    expect(log).toMatch(/servidor novo respondendo/);
   });
 });
 

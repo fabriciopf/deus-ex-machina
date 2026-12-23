@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expandHome, paths, type Config } from '../config.js';
-import type { Card } from '../shared/domain.js';
+import type { BaseCardRef, Card } from '../shared/domain.js';
 import { installPushGuard } from './push-guard.js';
 
 export interface Workdir {
@@ -16,6 +16,8 @@ export interface Workdir {
   worktreePath: string | null;
   /** Set when the default base branch was missing and another one was used. */
   baseNote: string | null;
+  /** True when this call created the worktree (the project's setup runs then, card #121). */
+  created: boolean;
   /** Set when the worktree's push lock (pre-push hook, D96) could not be installed: why. */
   guardNote: string | null;
 }
@@ -38,7 +40,7 @@ export function ensureWorkdir(card: Card, config: Config): Workdir {
   // The second push lock (D96), refreshed on every run so it follows the current push policy.
   const failed = area.worktreePath ? installPushGuard(area.worktreePath, card.id, config) : null;
   const guardNote = failed ? `A trava de push no git deste worktree (hook pre-push) não foi instalada: ${failed}. Nesta execução só a trava do agente vale.` : null;
-  const common = { branch: area.branch, worktreePath: area.worktreePath, baseNote: area.baseNote, guardNote };
+  const common = { branch: area.branch, worktreePath: area.worktreePath, baseNote: area.baseNote, guardNote, created: area.created };
   if (!workspace) return { cwd: area.dir, workArea: area.dir, addDirs: [], ...common };
   const addDirs = area.worktreePath ? [area.worktreePath] : [];
   return { cwd: workspace, workArea: area.dir, addDirs, ...common };
@@ -67,12 +69,16 @@ export function slugify(text: string, max = 40): string {
  * Where the card's work happens. With a repo: a dedicated git worktree on branch cb/<id>-<slug>,
  * never the main checkout. Without a repo: the workspace, or ~/.dexm/work/<id> without one.
  */
-function prepareArea(card: Card, config: Config, workspace: string | null): { dir: string; branch: string | null; worktreePath: string | null; baseNote: string | null } {
+function prepareArea(
+  card: Card,
+  config: Config,
+  workspace: string | null,
+): { dir: string; branch: string | null; worktreePath: string | null; baseNote: string | null; created: boolean } {
   if (!card.repoPath) {
-    if (workspace) return { dir: workspace, branch: null, worktreePath: null, baseNote: null };
+    if (workspace) return { dir: workspace, branch: null, worktreePath: null, baseNote: null, created: false };
     const dir = path.join(paths.work(), String(card.id));
     fs.mkdirSync(dir, { recursive: true });
-    return { dir, branch: null, worktreePath: null, baseNote: null };
+    return { dir, branch: null, worktreePath: null, baseNote: null, created: false };
   }
 
   const repoInput = path.resolve(expandHome(card.repoPath));
@@ -82,7 +88,7 @@ function prepareArea(card: Card, config: Config, workspace: string | null): { di
   const repo = path.resolve(top.out);
 
   if (card.worktreePath && fs.existsSync(card.worktreePath)) {
-    return { dir: card.worktreePath, branch: card.branch, worktreePath: card.worktreePath, baseNote: null };
+    return { dir: card.worktreePath, branch: card.branch, worktreePath: card.worktreePath, baseNote: null, created: false };
   }
 
   let branch = card.branch;
@@ -118,7 +124,7 @@ function prepareArea(card: Card, config: Config, workspace: string | null): { di
     r = git(repo, ['-c', 'core.symlinks=false', ...(created ? ['worktree', 'add', worktreePath, branch] : addArgs)]);
   }
   if (!r.ok) throw new WorkdirError(`Não consegui criar o worktree em ${worktreePath}: ${r.out}`);
-  return { dir: worktreePath, branch, worktreePath, baseNote };
+  return { dir: worktreePath, branch, worktreePath, baseNote, created: true };
 }
 
 /** The ref a branch name resolves to in the repo: the local branch, else origin's, else null. */
@@ -128,12 +134,42 @@ function branchRef(repo: string, name: string): string | null {
   return null;
 }
 
+/** True when `ancestor` is reachable from `descendant` (both refs of the repo). */
+function isAncestorRef(repo: string, ancestor: string, descendant: string): boolean {
+  return git(repo, ['merge-base', '--is-ancestor', ancestor, descendant]).ok;
+}
+
 /**
- * The base for a new card branch. A base set on the card is a deliberate choice: missing, it fails.
- * The default base ("main") does not exist in every repo (some have production and master), so when it
- * is missing the repo's own default branch (origin/HEAD) is used, then master, then main.
+ * The base for a new card branch. A card that depends on another (card #124) starts from that card's
+ * branch, so it begins with the code of the card it depends on; once that card is done and merged, the
+ * base is the repository's, which already holds it. A base set on the card is a deliberate choice:
+ * missing, it fails. The default base ("main") does not exist in every repo (some have production and
+ * master), so when it is missing the repo's own default branch (origin/HEAD) is used, then master, then main.
  */
-export function resolveBase(repo: string, card: Pick<Card, 'baseBranch'>, config: Pick<Config, 'defaultBaseBranch'>): { ref: string; note: string | null } {
+export function resolveBase(
+  repo: string,
+  card: Pick<Card, 'baseBranch'> & { baseCard?: Pick<BaseCardRef, 'id' | 'status' | 'branch'> | null },
+  config: Pick<Config, 'defaultBaseBranch'>,
+): { ref: string; note: string | null } {
+  const dep = card.baseCard;
+  if (dep) {
+    const own = dep.branch ? branchRef(repo, dep.branch) : null;
+    if (own) {
+      // A card that is done and whose branch is already in the base needs no special start.
+      const target = branchRef(repo, card.baseBranch || config.defaultBaseBranch);
+      const merged = dep.status === 'done' && !!target && isAncestorRef(repo, own, target);
+      if (!merged) return { ref: own, note: `O card depende do card #${dep.id}: o worktree partiu da branch dele (\`${own}\`), então já começa com o código dele.` };
+    } else if (dep.status !== 'done') {
+      throw new WorkdirError(
+        `O card depende do card #${dep.id}, que ainda não tem branch (não rodou). Rode o card #${dep.id} antes, ou troque o campo "Base" do card para a branch principal.`,
+      );
+    }
+    // Done and its branch is gone: the work is on the base branch.
+  }
+  return resolveRepoBase(repo, card, config);
+}
+
+function resolveRepoBase(repo: string, card: Pick<Card, 'baseBranch'>, config: Pick<Config, 'defaultBaseBranch'>): { ref: string; note: string | null } {
   const requested = card.baseBranch || config.defaultBaseBranch;
   const ref = branchRef(repo, requested);
   if (ref) return { ref, note: null };

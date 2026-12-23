@@ -131,8 +131,8 @@ describe('filterCards (quadro e aba Hoje, card #148)', () => {
   });
   it('filters by repository (card #146), on the board and on "Minhas pendências"', () => {
     const withRepos = [
-      { ...base, id: 5, title: 'hdb e sms', repositoryIds: [1, 3] },
-      { ...base, id: 6, title: 'só ignite', repositoryIds: [2] },
+      { ...base, id: 5, title: 'api e mobile', repositoryIds: [1, 3] },
+      { ...base, id: 6, title: 'só web', repositoryIds: [2] },
       { ...base, id: 7, title: 'sem repositório' },
     ];
     const repoIds = (repositoryId: string) => filterCards(withRepos, { ...EMPTY_FILTERS, repositoryId }, now).map((c) => c.id);

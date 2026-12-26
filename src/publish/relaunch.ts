@@ -1,4 +1,4 @@
-import { spawn, type SpawnOptions } from 'node:child_process';
+import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardHome, loadConfig } from '../config.js';
@@ -10,6 +10,8 @@ import { CLI_NAME, HEALTH_NAMES } from '../shared/brand.js';
 const OLD_EXIT_MS = 120000;
 /** How long the new server has to answer before the start is taken as failed. */
 const SERVER_UP_MS = 30000;
+/** How long relaunch waits for a service manager (e.g. launchd KeepAlive) before spawning a fallback server. */
+const MANAGED_UP_MS = 10000;
 
 export type RestartMode = 'window' | 'background';
 
@@ -20,6 +22,8 @@ export interface RelaunchDeps {
   sleep(ms: number): Promise<void>;
   /** Port and host of the config file, used when `start` got no --port or --host. */
   config(): { port: number; host: string };
+  /** True when a service manager (such as macOS launchd) restarts the exited process on its own. */
+  isManaged?(): boolean;
   /** Opens the server in a window of its own. False when the window could not be opened. */
   openWindow(inner: string): Promise<boolean>;
   /** Starts the server with no window and returns its pid. */
@@ -67,12 +71,23 @@ export function healthUrl(startArgs: string[], config: { port: number; host: str
   return `http://${probe}:${port}/health`;
 }
 
-function defaultDeps(repo: string, bin: string): RelaunchDeps {
+/** True when this exact process is currently supervised by a macOS launchd job. */
+export function isLaunchdProcess(pid = process.pid): boolean {
+  if (process.platform !== 'darwin') return false;
+  const label = process.env.XPC_SERVICE_NAME;
+  if (!label || label === '0') return false;
+  const r = spawnSync('launchctl', ['list', label], { encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) return false;
+  return new RegExp(`"PID"\\s*=\\s*${pid}\\b`).test(r.stdout ?? '');
+}
+
+function defaultDeps(repo: string, bin: string, own: string[]): RelaunchDeps {
   return {
     isAlive,
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     config: () => loadConfig(),
+    isManaged: () => own.includes('--managed'),
     openWindow: (inner) => {
       if (process.platform !== 'win32') return Promise.resolve(false);
       const { command, args, options } = windowOpener(inner);
@@ -82,7 +97,12 @@ function defaultDeps(repo: string, bin: string): RelaunchDeps {
         child.on('exit', (code) => resolve(code === 0));
       });
     },
-    startBackground: (startArgs) => spawnDetached(process.execPath, [bin, ...startArgs], { cwd: repo, logFile: path.join(boardHome(), 'server.log') }),
+    startBackground: (startArgs) => {
+      // A fallback server started outside launchd must not carry XPC_SERVICE_NAME into future restarts.
+      const env = { ...process.env };
+      delete env.XPC_SERVICE_NAME;
+      return spawnDetached(process.execPath, [bin, ...startArgs], { cwd: repo, logFile: path.join(boardHome(), 'server.log'), env });
+    },
     isUp: async (url) => {
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(2000) });
@@ -95,8 +115,8 @@ function defaultDeps(repo: string, bin: string): RelaunchDeps {
   };
 }
 
-async function waitUp(deps: RelaunchDeps, url: string): Promise<boolean> {
-  const deadline = deps.now() + SERVER_UP_MS;
+async function waitUp(deps: RelaunchDeps, url: string, timeoutMs = SERVER_UP_MS): Promise<boolean> {
+  const deadline = deps.now() + timeoutMs;
   while (deps.now() < deadline) {
     if (await deps.isUp(url)) return true;
     await deps.sleep(500);
@@ -108,6 +128,8 @@ async function waitUp(deps: RelaunchDeps, url: string): Promise<boolean> {
  * `dexm relaunch --wait-pid N --mode window|background -- start …`: the detached half of a
  * publication's restart (D42). Waits for the old server to exit, then starts the new one the way
  * the manual deploy does: its own PowerShell window on Windows, or a background process.
+ * When a service manager (like macOS launchd KeepAlive) already restarts the server, it waits for
+ * it to answer before spawning a fallback so both do not race for the port.
  * It only ends after the new server answers. A window that does not bring the server up is
  * followed by a start in the background, so a failed restart never leaves the Board down (D52).
  */
@@ -123,7 +145,7 @@ export async function relaunch(args: string[], overrides: Partial<RelaunchDeps> 
   const mode: RestartMode = get('--mode') === 'background' ? 'background' : 'window';
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
   const bin = path.join(repo, 'bin', `${CLI_NAME}.mjs`);
-  const deps = { ...defaultDeps(repo, bin), ...overrides };
+  const deps = { ...defaultDeps(repo, bin, own), ...overrides };
   const { log } = deps;
 
   const deadline = deps.now() + OLD_EXIT_MS;
@@ -135,6 +157,13 @@ export async function relaunch(args: string[], overrides: Partial<RelaunchDeps> 
   await deps.sleep(1000);
 
   const url = healthUrl(startArgs, deps.config());
+  if (!oldAlive && deps.isManaged?.()) {
+    if (await waitUp(deps, url, MANAGED_UP_MS)) {
+      log(`servidor novo respondendo em ${url}`);
+      return;
+    }
+    log(`o gerenciador de serviços não subiu o servidor em ${MANAGED_UP_MS / 1000} s; tentando subir por conta própria`);
+  }
   const seconds = SERVER_UP_MS / 1000;
   if (mode === 'window') {
     const inner = startCommand(repo, process.execPath, bin, startArgs);

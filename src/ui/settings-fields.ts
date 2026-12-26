@@ -89,7 +89,7 @@ export const FIELDS: Field[] = [
     optionLabels: () => ({ [AUTO_CONCURRENCY]: t('settings.opt.auto'), [UNLIMITED_CONCURRENCY]: t('settings.opt.unlimited'), '0': t('settings.opt.zero') }),
     hasHint: true,
   }),
-  // Codex CLI runs have their own fixed limit (D125): no automatic mode, Codex reports no quota.
+  // Codex CLI runs have their own fixed concurrency limit (D125), without automatic pacing.
   field({
     key: 'codexConcurrency',
     tab: 'agents',

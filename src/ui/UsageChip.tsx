@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { UsageSnapshot } from '../shared/domain';
+import type { CodexUsageSnapshot, UsageSnapshot } from '../shared/domain';
 import { AgentMark } from './AgentIcon';
 import { tickerTrack, useTicker } from './ticker';
 import { USAGE_TICK_MS, usageRows, usageRowsNeedMark, usageTitle, type UsageAgents, type UsageRow } from './usage-rows';
@@ -28,14 +28,14 @@ function Row({ row, mark }: { row: UsageRow; mark: boolean }) {
  * with a run going (`agents`, the runner state), or of the default agent when none is. A line carries its
  * agent's mark only while the lines mix agents (card #352): otherwise the mark before "x de y" says it.
  */
-export function UsageChip({ usage, agents }: { usage: UsageSnapshot | null; agents?: UsageAgents | null }) {
+export function UsageChip({ usage, codexUsage, agents }: { usage: UsageSnapshot | null; codexUsage?: CodexUsageSnapshot | null; agents?: UsageAgents | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(t);
   }, []);
 
-  const rows = usageRows(usage, now, agents);
+  const rows = usageRows(usage, now, agents, codexUsage);
   const n = rows.length;
   const mark = usageRowsNeedMark(rows);
   // The ticker itself is shared with the Slack/e-mail notice at the foot (D146).
@@ -45,7 +45,7 @@ export function UsageChip({ usage, agents }: { usage: UsageSnapshot | null; agen
   return (
     <span
       className="usage-part"
-      title={usageTitle(usage, now, agents)}
+      title={usageTitle(usage, now, agents, codexUsage)}
       onMouseEnter={() => tick.hold(true)}
       onMouseLeave={() => tick.hold(false)}
     >

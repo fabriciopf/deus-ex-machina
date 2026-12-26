@@ -62,8 +62,6 @@ const PROTECTED_VARIANTS = [
   'git -C . push --force origin cb/1-x',
   'git -c x=y push origin --delete cb/1-x',
   'git -C . push --no-verify origin cb/1-x',
-  'gh pr merge 12 --squash',
-  'gh pr merge',
   'gh api -X PUT repos/o/r/pulls/12/merge',
   'gh api repos/o/r/pulls/12/merge -X PUT -f merge_method=squash',
   'gh api -X POST repos/o/r/merges -f base=main -f head=cb/1-x',
@@ -78,6 +76,9 @@ const PROTECTED_VARIANTS = [
 
 /** Forms the emulated Claude matcher cannot read but Claude Code itself sees through (measured). */
 const ACP_ONLY_VARIANTS = [
+  // Antigravity has no PreToolUse hook: it keeps refusing `gh pr merge` outright (card #166).
+  'gh pr merge 12 --squash',
+  'gh pr merge',
   'env git push origin main',
   'FOO=1 git push origin main',
   'timeout 60 git push origin main',

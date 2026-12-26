@@ -21,7 +21,7 @@ import { mainCheckout } from './lifecycle.js';
  *   2. the contract's `check`;
  *   3. push of the branch, then the PR (an open one is marked ready; a new one is opened ready);
  *   4. wait for the CI of the PR;
- *   5. `gh pr merge --merge`, run by this code, never by an agent (their rules still forbid it);
+ *   5. `gh pr merge --merge`, run by this code (an agent may merge only a cb/* PR into an unprotected base, bin/merge-guard.mjs);
  *   6. the contract's `ship`;
  *   7. `teardown`, worktree and branch clean-up (card #121) and the card goes to "Concluída".
  * A conflict, a red `check` or a red CI sends the card back to the agent with the task and the log.
@@ -786,7 +786,7 @@ export class MergeQueue {
     this.setStep(r.cardId, 'merge', 'Fazendo o merge do PR (merge commit)');
     let last: ExecResult | null = null;
     for (let attempt = 1; attempt <= MERGE_ATTEMPTS; attempt++) {
-      // `gh pr merge --merge`: the Board's own call. The agents' rules still forbid `gh pr merge` to them.
+      // `gh pr merge --merge`: the Board's own call. Agents have their own, narrower permission (bin/merge-guard.mjs).
       last = await this.gh(r.repo, ['pr', 'merge', url, '--repo', r.slug, '--merge', '--match-head-commit', sha]);
       if (last.code === 0) {
         this.ctx.service.recordEvent(r.cardId, 'merge_merged', { url, head: sha }, 'system');

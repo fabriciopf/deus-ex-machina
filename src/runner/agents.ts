@@ -164,9 +164,9 @@ const ALWAYS_DENIED = [
   '*SetEnvironmentVariable*GIT_CONFIG*',
   // git through a shell wrapper: the matcher does not look inside the quoted command.
   ...SHELL_WRAPPERS.map((w) => `${w} *git*push*`),
-  // Merging a PR is a push to its base branch.
-  'gh pr merge',
-  'gh pr merge *',
+  // Merging a PR is a push to its base branch. `gh pr merge` is not here (card #166): the PreToolUse hook
+  // `bin/merge-guard.mjs` lets a run merge a PR of a `cb/*` branch into an unprotected base and refuses the rest.
+  // The API forms stay denied: they carry no branch the hook could check.
   'gh api*pulls/*/merge*',
   'gh api*/merges*',
   'gh api graphql*mergePullRequest*',
@@ -364,11 +364,18 @@ function claudeLaunch(input: LaunchInput, agent: 'claude' | GatewayAgentId = 'cl
     '--permission-prompts',
     'none',
   ];
-  if (hasPlugins) {
-    const settingsFile = path.join(runDir, 'settings.json');
-    fs.writeFileSync(settingsFile, JSON.stringify({ enabledPlugins }, null, 2));
-    args.push('--settings', settingsFile);
-  }
+  // Every run gets a settings file: the merge guard (card #166) is a hook of the run, merged by Claude Code over the user's.
+  const settingsFile = path.join(runDir, 'settings.json');
+  const mergeGuard = `node ${JSON.stringify(path.join(packageRoot(), 'bin', 'merge-guard.mjs'))} ${JSON.stringify(protectedBranchList(config.protectedBranches).join(','))}`;
+  fs.writeFileSync(
+    settingsFile,
+    JSON.stringify(
+      { ...(hasPlugins ? { enabledPlugins } : {}), hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: mergeGuard }] }] } },
+      null,
+      2,
+    ),
+  );
+  args.push('--settings', settingsFile);
   if (card.dangerousAllowed) args.push('--dangerously-skip-permissions');
   else {
     // No mode on the card or in the Board config: Claude Code uses the user's own settings.json, as in VS Code.

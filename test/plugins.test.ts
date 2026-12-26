@@ -133,10 +133,10 @@ describe('runs get --settings with the resolved plugins', () => {
     ctx.config.runPlugins = '-vercel -toolkit';
   });
 
-  it('no rules in any layer: no --settings, the user settings.json decides alone', async () => {
+  it('no rules in any layer: the run settings carry only the merge guard (card #166), no plugins', async () => {
     ctx.config.runPlugins = '';
     const args = await run();
-    expect(args).not.toContain('--settings');
+    expect(Object.keys(settingsOf(args))).toEqual(['hooks']);
   });
 
   it('a card outside Toolkit loads neither toolkit nor vercel', async () => {
@@ -145,18 +145,16 @@ describe('runs get --settings with the resolved plugins', () => {
     expect(path.basename(file)).toBe('settings.json');
     // In the run's own folder (~/.dexm/runs/<id>), next to mcp.json.
     expect(fs.existsSync(path.join(path.dirname(file), 'mcp.json'))).toBe(true);
-    expect(settingsOf(args)).toEqual({
-      enabledPlugins: {
-        'toolkit@claude-plugins-official': false,
-        'toolkit@acme': false,
-        'toolkit@synced': false,
-        'vercel@claude-plugins-official': false,
-        'vercel@acme': false,
-        'vercel@synced': false,
-      },
+    expect(settingsOf(args).enabledPlugins).toEqual({
+      'toolkit@claude-plugins-official': false,
+      'toolkit@acme': false,
+      'toolkit@synced': false,
+      'vercel@claude-plugins-official': false,
+      'vercel@acme': false,
+      'vercel@synced': false,
     });
-    // Only enabledPlugins: nothing else of the user's settings is overridden.
-    expect(Object.keys(settingsOf(args))).toEqual(['enabledPlugins']);
+    // Only enabledPlugins and the merge guard hook: nothing else of the user's settings is overridden.
+    expect(Object.keys(settingsOf(args)).sort()).toEqual(['enabledPlugins', 'hooks']);
   });
 
   it('a card of the Toolkit project turns toolkit back on; vercel stays off', async () => {

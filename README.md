@@ -249,7 +249,7 @@ Approving a card of such a project puts it in the queue of its repository, which
 2. the contract's `check`, on the branch brought up to date;
 3. push of the branch (by the Board's own code, from the main checkout) and the PR: an open PR is marked ready, otherwise one is opened ready, with the agent's delivery summary;
 4. wait for the PR's CI (`gh pr checks`; a PR that shows no check at all for 3 minutes counts as a repository without CI, and the local check stands in);
-5. `gh pr merge --merge`, run **by the Board's code**: the rules that forbid agents to run `gh pr merge` stay as they are;
+5. `gh pr merge --merge`, run **by the Board's code**: agents may also run `gh pr merge` themselves, but only on a PR whose branch is `cb/*` (any base, `main` included) (`bin/merge-guard.mjs`, a PreToolUse hook of the run; card #166);
 6. the contract's `ship`, in the card's worktree brought up to the merged base;
 7. `teardown`, worktree and branch clean-up (see the project contract) and the card goes to "Done".
 
@@ -450,7 +450,7 @@ The Board's folder is `~/.dexm`; `DEXM_HOME` changes it.
 - Writes coming from another site get a 403 (`Origin` and `Sec-Fetch-Site` are checked), and a POST without a JSON body gets a 415, so a page open in your browser cannot drive the Board. Scripts send `-H "Content-Type: application/json" --data "{}"`.
 - Opened from another machine (with `--insecure-lan`, for example over Tailscale), the page gets the session the same way; on the network the session protects from the local runs, not from whoever reaches the port.
 - Transcripts may contain sensitive data. They live in `~/.dexm/transcripts` and are deleted after `transcriptRetentionDays`.
-- The push rules are best effort: they block the common `git push` forms (also behind `git -C`, `git -c`, `sh -c`, and `gh pr merge` or `gh api` writes that merge or move a branch), not every way a shell could reach a remote. Every run also gets a `pre-push` hook through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` in its environment, with or without a worktree (the repository's own hooks still run), which checks what the push actually sends. `git push --no-verify` and `git -c core.hooksPath=…` skip it, and the agent rules refuse those forms. Neither lock is the real one: protect `main` and the other release branches on GitHub (required PR, no force push, no bypass for admins) and give the agents a credential without push to them.
+- The push rules are best effort: they block the common `git push` forms (also behind `git -C`, `git -c`, `sh -c`, and `gh api` writes that merge or move a branch; `gh pr merge` is checked by the merge guard hook: only a PR of a `cb/*` branch, whatever its base; anything it cannot resolve is refused. Antigravity has no such hook and keeps refusing `gh pr merge`), not every way a shell could reach a remote. Every run also gets a `pre-push` hook through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/`GIT_CONFIG_VALUE_0` in its environment, with or without a worktree (the repository's own hooks still run), which checks what the push actually sends. `git push --no-verify` and `git -c core.hooksPath=…` skip it, and the agent rules refuse those forms. Neither lock is the real one: protect `main` and the other release branches on GitHub (required PR, no force push, no bypass for admins) and give the agents a credential without push to them.
 
 ## Renamed from the previous name
 

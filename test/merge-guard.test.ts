@@ -29,7 +29,7 @@ beforeAll(() => {
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function guard(command: string): number | null {
-  const r = spawnSync('node', [GUARD, 'main, master, production, preproduction*'], {
+  const r = spawnSync('node', [GUARD], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }),
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
     encoding: 'utf8',
@@ -38,16 +38,16 @@ function guard(command: string): number | null {
 }
 
 describe('merge guard', () => {
-  it('lets a PR of a cb/* branch into an unprotected base through', () => {
+  it('lets a PR of a cb/* branch into any base (main included) through', () => {
     expect(guard('gh pr merge 12 --squash')).toBe(0);
     expect(guard('gh pr merge --merge 12')).toBe(0);
+    expect(guard('gh pr merge 14')).toBe(0);
+    expect(guard('gh pr merge 16')).toBe(0);
     expect(guard('gh pr merge')).toBe(0);
     expect(guard('cd x && gh pr merge 12 --delete-branch')).toBe(0);
   });
-  it('refuses other branches, protected bases, forks and what it cannot resolve', () => {
+  it('refuses other branches, forks and what it cannot resolve', () => {
     expect(guard('gh pr merge 13')).toBe(2);
-    expect(guard('gh pr merge 14')).toBe(2);
-    expect(guard('gh pr merge 16')).toBe(2);
     expect(guard('gh pr merge 15')).toBe(2);
     expect(guard('gh pr merge 99')).toBe(2);
     expect(guard('gh pr merge $PR')).toBe(2);

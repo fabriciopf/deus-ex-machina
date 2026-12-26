@@ -21,7 +21,7 @@ import { mainCheckout } from './lifecycle.js';
  *   2. the contract's `check`;
  *   3. push of the branch, then the PR (an open one is marked ready; a new one is opened ready);
  *   4. wait for the CI of the PR;
- *   5. `gh pr merge --merge`, run by this code (an agent may merge only a cb/* PR into an unprotected base, bin/merge-guard.mjs);
+ *   5. `gh pr merge --merge`, run by this code (an agent may merge only a cb/* PR, any base, bin/merge-guard.mjs);
  *   6. the contract's `ship`;
  *   7. `teardown`, worktree and branch clean-up (card #121) and the card goes to "Concluída".
  * A conflict, a red `check` or a red CI sends the card back to the agent with the task and the log.

@@ -2,18 +2,17 @@
 // The Board's merge lock for agents (card #166). Claude Code runs it as a PreToolUse hook for Bash and
 // PowerShell (src/runner/agents.ts, the run's --settings file), with the tool call as JSON on stdin.
 //
-// Usage: node bin/merge-guard.mjs "<protected branches, comma separated>"
 //
 // `gh pr merge` is no longer in the agents' deny list; this hook decides case by case. It lets the merge
-// through only when the PR's head is a card branch (`cb/*`) of the same repository and its base is not a
-// protected branch. Anything it cannot resolve (a variable, `$(…)`, a PR gh cannot find) is refused: the
+// through only when the PR's head is a card branch (`cb/*`) of the same repository, whatever its base
+// (main included: the user allowed merges into main on card #166). Anything it cannot resolve (a variable, `$(…)`, a PR gh cannot find) is refused: the
 // hook fails closed. Exit 2 refuses the call and sends stderr to the agent; exit 0 lets it go on.
 // `gh api` merges and every push stay denied by the rules (the merge by API has no equivalent check).
 import { spawnSync } from 'node:child_process';
 
 const refuse = (why) => {
   process.stderr.write(
-    `Deus Ex Machina: \`gh pr merge\` recusado (${why}). Agentes só fazem merge de PR cuja branch é cb/* e cuja base não é protegida; o resto é com o usuário.\n`,
+    `Deus Ex Machina: \`gh pr merge\` recusado (${why}). Agentes só fazem merge de PR cuja branch é cb/* (e não vem de fork); o resto é com o usuário.\n`,
   );
   process.exit(2);
 };
@@ -35,11 +34,6 @@ const command = String(call?.tool_input?.command ?? '');
 const MERGE = /(?:^|[\s"'(;&|=\\/])gh(?:\.exe)?["']?(?:\s+-{1,2}[\w-]+(?:[=\s]+(?!pr\b)[^\s-][^\s]*)?)*\s+pr\s+merge\b/g;
 if (!MERGE.test(command)) process.exit(0);
 MERGE.lastIndex = 0;
-
-const protectedBranches = (process.argv[2] ?? 'main, master, production, preproduction*')
-  .split(/[,\s]+/)
-  .filter(Boolean);
-const isProtected = (b) => protectedBranches.some((p) => (p.endsWith('*') ? b.startsWith(p.slice(0, -1)) : b === p));
 
 // Flags of `gh pr merge` that take a value (the next word is not the PR).
 const VALUE_FLAGS = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit']);
@@ -81,6 +75,5 @@ while ((m = MERGE.exec(command))) {
   }
   if (!/^cb\/[^\s]+$/.test(pr.headRefName)) refuse(`a branch do PR é "${pr.headRefName}", não cb/*`);
   if (pr.isCrossRepository) refuse('o PR vem de um fork');
-  if (isProtected(pr.baseRefName)) refuse(`a base "${pr.baseRefName}" é protegida`);
 }
 process.exit(0);

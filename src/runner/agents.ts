@@ -165,7 +165,7 @@ const ALWAYS_DENIED = [
   // git through a shell wrapper: the matcher does not look inside the quoted command.
   ...SHELL_WRAPPERS.map((w) => `${w} *git*push*`),
   // Merging a PR is a push to its base branch. `gh pr merge` is not here (card #166): the PreToolUse hook
-  // `bin/merge-guard.mjs` lets a run merge a PR of a `cb/*` branch into an unprotected base and refuses the rest.
+  // `bin/merge-guard.mjs` lets a run merge a PR of a `cb/*` branch (any base, main included) and refuses the rest.
   // The API forms stay denied: they carry no branch the hook could check.
   'gh api*pulls/*/merge*',
   'gh api*/merges*',
@@ -366,7 +366,7 @@ function claudeLaunch(input: LaunchInput, agent: 'claude' | GatewayAgentId = 'cl
   ];
   // Every run gets a settings file: the merge guard (card #166) is a hook of the run, merged by Claude Code over the user's.
   const settingsFile = path.join(runDir, 'settings.json');
-  const mergeGuard = `node ${JSON.stringify(path.join(packageRoot(), 'bin', 'merge-guard.mjs'))} ${JSON.stringify(protectedBranchList(config.protectedBranches).join(','))}`;
+  const mergeGuard = `node ${JSON.stringify(path.join(packageRoot(), 'bin', 'merge-guard.mjs'))}`;
   fs.writeFileSync(
     settingsFile,
     JSON.stringify(

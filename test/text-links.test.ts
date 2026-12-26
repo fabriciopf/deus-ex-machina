@@ -19,7 +19,7 @@ describe('links in card texts', () => {
     expect(html('ver PROD-1234 hoje')).not.toContain('<a');
     setLinkContext({ jiraBaseUrl: 'https://acme.atlassian.net/' });
     expect(html('ver PROD-1234 hoje')).toContain('<a href="https://acme.atlassian.net/browse/PROD-1234">PROD-1234</a>');
-    expect(html('(STAYS2-12).')).toContain('/browse/STAYS2-12">STAYS2-12</a>');
+    expect(html('(OPS-12).')).toContain('/browse/OPS-12">OPS-12</a>');
   });
 
   it('leaves standards and zero-padded codes as text', () => {
@@ -115,10 +115,10 @@ describe('links in card texts', () => {
   });
 });
 
-// Card #449: a PR written as "PR #866" or "ignite#866" opened card 866, which does not exist (card #413).
+// Card #449: a PR written as "PR #866" or "web#866" opened card 866, which does not exist (card #413).
 describe('PR references against card references', () => {
-  const IGNITE = 'https://github.com/stays-net/ignite/issues';
-  const board = (links: string[] = ['https://github.com/stays-net/ignite/pull/1032', 'https://github.com/stays-net/hdb/pull/2000']) =>
+  const WEB = 'https://github.com/acme/web/issues';
+  const board = (links: string[] = ['https://github.com/acme/web/pull/1032', 'https://github.com/acme/api/pull/2000']) =>
     setBoardRefs({ highestCardId: 450, links });
 
   afterEach(() => {
@@ -129,18 +129,18 @@ describe('PR references against card references', () => {
 
   it('opens the PR of the card #413 texts, not a card', () => {
     board();
-    const out = html('O PR ignite#866 para a `main` está aberto.\n\n- o merge do ignite#1032 (card #428, prazo 04/12)\n- a publicação do app com a branch da reforma (PR #866)');
-    expect(out).toContain(`<a href="${IGNITE}/866">ignite#866</a>`);
-    expect(out).toContain(`<a href="${IGNITE}/1032">ignite#1032</a>`);
+    const out = html('O PR web#866 para a `main` está aberto.\n\n- o merge do web#1032 (card #428, prazo 04/12)\n- a publicação do app com a branch da reforma (PR #866)');
+    expect(out).toContain(`<a href="${WEB}/866">web#866</a>`);
+    expect(out).toContain(`<a href="${WEB}/1032">web#1032</a>`);
     expect(out).toContain('data-card-id="428"');
-    expect(out).toContain(`<a href="${IGNITE}/866">#866</a>`);
+    expect(out).toContain(`<a href="${WEB}/866">#866</a>`);
     expect(out).not.toContain('data-card-id="866"');
   });
 
   it('links a short reference by the owner the Board links give, and leaves an unknown one as text', () => {
     board();
-    expect(html('hdb#2355 ainda soma')).toContain('<a href="https://github.com/stays-net/hdb/issues/2355">hdb#2355</a>');
-    expect(html('(**ignite#866**).')).toContain(`<a href="${IGNITE}/866">ignite#866</a>`);
+    expect(html('api#2355 ainda soma')).toContain('<a href="https://github.com/acme/api/issues/2355">api#2355</a>');
+    expect(html('(**web#866**).')).toContain(`<a href="${WEB}/866">web#866</a>`);
     const unknown = html('outro#5 e x#1');
     expect(unknown).not.toContain('<a');
   });
@@ -154,12 +154,12 @@ describe('PR references against card references', () => {
     expect(html('app#3')).not.toContain('<a');
   });
 
-  it('follows the repository named before in the same block (ignite#1002 ← #1004)', () => {
+  it('follows the repository named before in the same block (web#1002 ← #1004)', () => {
     board();
-    const out = html('PRs ignite#1002 ← #1004 (GISS) ← #1005 e hdb#2000 e #2001');
-    expect(out).toContain(`<a href="${IGNITE}/1004">#1004</a>`);
-    expect(out).toContain(`<a href="${IGNITE}/1005">#1005</a>`);
-    expect(out).toContain('<a href="https://github.com/stays-net/hdb/issues/2001">#2001</a>');
+    const out = html('PRs web#1002 ← #1004 (GISS) ← #1005 e api#2000 e #2001');
+    expect(out).toContain(`<a href="${WEB}/1004">#1004</a>`);
+    expect(out).toContain(`<a href="${WEB}/1005">#1005</a>`);
+    expect(out).toContain('<a href="https://github.com/acme/api/issues/2001">#2001</a>');
     expect(out).not.toContain('data-card-id');
   });
 
@@ -171,7 +171,7 @@ describe('PR references against card references', () => {
 
   it('keeps a card after "card", and a bare #N up to the highest card', () => {
     board();
-    const out = html('ignite#1032 e o card #428; #300 e cartão #12');
+    const out = html('web#1032 e o card #428; #300 e cartão #12');
     expect(out).toContain('data-card-id="428"');
     expect(out).toContain('data-card-id="300"');
     expect(out).toContain('data-card-id="12"');
@@ -179,16 +179,16 @@ describe('PR references against card references', () => {
 
   it('takes a #N above the highest card for a PR: of the only repository with it, else text', () => {
     board();
-    expect(html('veja #1032')).toContain('<a href="https://github.com/stays-net/ignite/pull/1032">#1032</a>');
+    expect(html('veja #1032')).toContain('<a href="https://github.com/acme/web/pull/1032">#1032</a>');
     const out = html('veja #999');
     expect(out).not.toContain('<a');
   });
 
   it("falls back to the card's only repository for a PR #N", () => {
     board();
-    setCardLinks([], ['ignite']);
-    expect(html('PR #12')).toContain(`<a href="${IGNITE}/12">#12</a>`);
-    setCardLinks([], ['ignite', 'hdb']);
+    setCardLinks([], ['web']);
+    expect(html('PR #12')).toContain(`<a href="${WEB}/12">#12</a>`);
+    setCardLinks([], ['web', 'api']);
     expect(html('PR #12')).not.toContain('<a');
   });
 
@@ -206,8 +206,8 @@ describe('PR references against card references', () => {
   it('keeps the other kinds of link as they were', () => {
     board();
     setLinkContext({ jiraBaseUrl: 'https://acme.atlassian.net' });
-    const out = html('https://github.com/stays-net/ignite/pull/866#issuecomment-1 www.example.com a@b.com PROD-1887 https://example.com/path#428');
-    expect(out).toContain('<a href="https://github.com/stays-net/ignite/pull/866#issuecomment-1">');
+    const out = html('https://github.com/acme/web/pull/866#issuecomment-1 www.example.com a@b.com PROD-1887 https://example.com/path#428');
+    expect(out).toContain('<a href="https://github.com/acme/web/pull/866#issuecomment-1">');
     expect(out).toContain('<a href="http://www.example.com">');
     expect(out).toContain('<a href="mailto:a@b.com">');
     expect(out).toContain('/browse/PROD-1887"');
@@ -225,13 +225,13 @@ describe('targets of the Links field', () => {
   });
 
   it('opens each way a link is written', () => {
-    setBoardRefs({ highestCardId: 450, links: ['https://github.com/stays-net/ignite/pull/1032'] });
+    setBoardRefs({ highestCardId: 450, links: ['https://github.com/acme/web/pull/1032'] });
     setLinkContext({ jiraBaseUrl: 'https://acme.atlassian.net' });
     const cases: [string, string, unknown][] = [
-      ['pr', 'https://github.com/stays-net/ignite/pull/866', { href: 'https://github.com/stays-net/ignite/pull/866' }],
-      ['pr', 'ignite#866', { href: 'https://github.com/stays-net/ignite/issues/866' }],
-      ['pr', 'stays-net/hdb#12', { href: 'https://github.com/stays-net/hdb/issues/12' }],
-      ['pr', '#1032', { href: 'https://github.com/stays-net/ignite/pull/1032' }],
+      ['pr', 'https://github.com/acme/web/pull/866', { href: 'https://github.com/acme/web/pull/866' }],
+      ['pr', 'web#866', { href: 'https://github.com/acme/web/issues/866' }],
+      ['pr', 'acme/api#12', { href: 'https://github.com/acme/api/issues/12' }],
+      ['pr', '#1032', { href: 'https://github.com/acme/web/pull/1032' }],
       ['pr', '#9', null],
       ['pr', 'outro#9', null],
       ['url', 'dexm://card/316', { cardId: 316 }],

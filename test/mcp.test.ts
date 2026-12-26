@@ -362,7 +362,7 @@ describe('MCP over HTTP', () => {
         expect(ctx.service.listCards({ text: 'Fora 221' })).toEqual([]);
         expect(ctx.service.getCard(a.id).repoPath).toBeNull();
 
-        for (const good of [path.join(workspace, 'hdb'), workspace, path.join(project, 'sub')]) {
+        for (const good of [path.join(workspace, 'api'), workspace, path.join(project, 'sub')]) {
           const r = await c.callTool({ name: 'card_update', arguments: { repoPath: good } });
           expect(r.isError, good).toBeFalsy();
           expect(ctx.service.getCard(a.id).repoPath).toBe(good);

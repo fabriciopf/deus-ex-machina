@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { nowIso, tx, type Db } from '../db/index.js';
+import { protectedBranchList } from '../config.js';
 import { normalizePluginRules } from '../shared/plugins.js';
 import type { EventBus } from '../server/bus.js';
 import {
@@ -11,7 +12,9 @@ import {
   NEWEST_FIRST_STATUSES,
   UNSEEN_STATUSES,
   isAgentId,
+  isPrPolicy,
   isResumeMode,
+  PR_POLICIES,
   RESUME_MODES,
   type AgentId,
   type ResumeMode,
@@ -26,6 +29,7 @@ import {
   type Card,
   type CardDetail,
   type CardLink,
+  type BaseCardRef,
   type CardRef,
   type CardSummary,
   type CardTokens,
@@ -46,6 +50,7 @@ import {
   type Status,
 } from '../shared/domain.js';
 import { appForText } from './apps.js';
+import { allInfos, hasEntry, infoOf } from './merge-store.js';
 import { assertStatus, checkMove, RuleError } from './rules.js';
 import { sharedContext } from './split.js';
 
@@ -85,6 +90,7 @@ export function rowToCard(r: Row, labelIds: number[] = [], repositoryIds: number
     origin: r.origin,
     repoPath: r.repo_path ?? null,
     baseBranch: r.base_branch ?? null,
+    baseCardId: r.base_card_id ?? null,
     branch: r.branch ?? null,
     worktreePath: r.worktree_path ?? null,
     permissionMode: r.permission_mode ?? null,
@@ -201,6 +207,19 @@ function rowToEvent(r: Row): BoardEvent {
   return { id: r.id, cardId: r.card_id, type: r.type, payload: json(r.payload_json, {}), author: r.author, createdAt: r.created_at };
 }
 
+/** A project's push policy: one of PR_POLICIES, or null/'' to follow the settings (card #122). */
+function checkAppPrPolicy(v: string | null | undefined): string | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (!isPrPolicy(v)) throw new RuleError('invalid_app', `Política de PR inválida: ${String(v)}. Use ${PR_POLICIES.join(', ')} ou deixe vazio para seguir as Configurações.`, 400);
+  return v;
+}
+
+/** A project's protected branches as a normalized list, or '' to follow the settings (card #122). */
+function checkAppProtected(v: string | null | undefined): string {
+  const text = String(v ?? '').trim();
+  return text ? protectedBranchList(text).join(', ') : '';
+}
+
 /** Card model: one model id or alias, or null/'' for the settings default. */
 function checkModel(v: string | null | undefined): string | null {
   const model = typeof v === 'string' ? v.trim() : v;
@@ -250,6 +269,8 @@ export interface CardInput {
   dueDate?: string | null;
   repoPath?: string | null;
   baseBranch?: string | null;
+  /** Card this one depends on (card #124); null = the base branch. */
+  baseCardId?: number | null;
   permissionMode?: PermissionMode | null;
   maxTurns?: number | null;
   model?: string | null;
@@ -275,6 +296,8 @@ export interface CardPatch {
   dueDate?: string | null;
   repoPath?: string | null;
   baseBranch?: string | null;
+  /** Card this one depends on (card #124); null = the base branch. */
+  baseCardId?: number | null;
   permissionMode?: PermissionMode | null;
   maxTurns?: number | null;
   model?: string | null;
@@ -297,6 +320,7 @@ const PATCH_COLUMNS: Record<keyof CardPatch, string> = {
   dueDate: 'due_date',
   repoPath: 'repo_path',
   baseBranch: 'base_branch',
+  baseCardId: 'base_card_id',
   permissionMode: 'permission_mode',
   maxTurns: 'max_turns',
   model: 'model',
@@ -400,6 +424,9 @@ export class BoardService {
       description: r.description,
       archived: bool(r.archived),
       plugins: r.plugins ?? '',
+      autoMerge: bool(r.auto_merge),
+      prPolicy: isPrPolicy(r.pr_policy) ? r.pr_policy : null,
+      protectedBranches: r.protected_branches ?? '',
     }));
   }
 
@@ -423,20 +450,33 @@ export class BoardService {
     return resolved;
   }
 
-  createApp(input: { name: string; path?: string | null; color?: string; description?: string; plugins?: string }): App {
+  createApp(input: { name: string; path?: string | null; color?: string; description?: string; plugins?: string; autoMerge?: boolean; prPolicy?: string | null; protectedBranches?: string }): App {
     const name = input.name?.trim();
     if (!name) throw new RuleError('invalid_app', 'O projeto precisa de um nome.', 400);
     if (this.listApps(true).some((a) => a.name.toLowerCase() === name.toLowerCase())) {
       throw new RuleError('invalid_app', `Já existe um projeto chamado "${name}".`, 400);
     }
     const r = this.db
-      .prepare('INSERT INTO apps (name, path, color, description, plugins, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name, this.normalizeAppPath(input.path), input.color || '#64748b', input.description || '', checkPlugins(input.plugins) ?? '', nowIso());
+      .prepare('INSERT INTO apps (name, path, color, description, plugins, auto_merge, pr_policy, protected_branches, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(
+        name,
+        this.normalizeAppPath(input.path),
+        input.color || '#64748b',
+        input.description || '',
+        checkPlugins(input.plugins) ?? '',
+        input.autoMerge ? 1 : 0,
+        checkAppPrPolicy(input.prPolicy),
+        checkAppProtected(input.protectedBranches),
+        nowIso(),
+      );
     this.bus.publish({ type: 'apps.changed' });
     return this.listApps(true).find((a) => a.id === Number(r.lastInsertRowid))!;
   }
 
-  updateApp(id: number, patch: { name?: string; path?: string | null; color?: string; description?: string; archived?: boolean; plugins?: string }): App {
+  updateApp(
+    id: number,
+    patch: { name?: string; path?: string | null; color?: string; description?: string; archived?: boolean; plugins?: string; autoMerge?: boolean; prPolicy?: string | null; protectedBranches?: string },
+  ): App {
     const current = this.listApps(true).find((a) => a.id === id);
     if (!current) throw new RuleError('not_found', `Projeto ${id} não existe.`, 404);
     const name = patch.name === undefined ? current.name : patch.name.trim();
@@ -445,7 +485,7 @@ export class BoardService {
       throw new RuleError('invalid_app', `Já existe um projeto chamado "${name}".`, 400);
     }
     this.db
-      .prepare('UPDATE apps SET name = ?, path = ?, color = ?, description = ?, archived = ?, plugins = ? WHERE id = ?')
+      .prepare('UPDATE apps SET name = ?, path = ?, color = ?, description = ?, archived = ?, plugins = ?, auto_merge = ?, pr_policy = ?, protected_branches = ? WHERE id = ?')
       .run(
         name,
         patch.path === undefined ? current.path : this.normalizeAppPath(patch.path),
@@ -453,6 +493,9 @@ export class BoardService {
         patch.description ?? current.description,
         (patch.archived ?? current.archived) ? 1 : 0,
         patch.plugins === undefined ? current.plugins : (checkPlugins(patch.plugins) ?? ''),
+        (patch.autoMerge ?? current.autoMerge) ? 1 : 0,
+        patch.prPolicy === undefined ? current.prPolicy : checkAppPrPolicy(patch.prPolicy),
+        patch.protectedBranches === undefined ? current.protectedBranches : checkAppProtected(patch.protectedBranches),
         id,
       );
     this.bus.publish({ type: 'apps.changed' });
@@ -587,7 +630,53 @@ export class BoardService {
   getCard(id: number): Card {
     const r = this.db.prepare('SELECT * FROM cards WHERE id = ?').get(id) as Row | undefined;
     if (!r) throw new RuleError('not_found', `Card ${id} não existe.`, 404);
-    return rowToCard(r, this.labelIdsOf(id), this.repositoryIdsOf(id));
+    const card = rowToCard(r, this.labelIdsOf(id), this.repositoryIdsOf(id));
+    return { ...card, baseCard: this.baseCardsOf([card]).get(card.id) ?? null, mergeQueue: infoOf(this.db, id) };
+  }
+
+  /** The cards the given ones depend on (card #124), in one query: card id -> the card it depends on. */
+  private baseCardsOf(cards: Pick<Card, 'id' | 'baseCardId'>[]): Map<number, BaseCardRef> {
+    const out = new Map<number, BaseCardRef>();
+    const ids = [...new Set(cards.map((c) => c.baseCardId).filter((x): x is number => x != null))];
+    if (!ids.length) return out;
+    const rows = this.db
+      .prepare(`SELECT id, title, status, branch, worktree_path FROM cards WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as Row[];
+    const byId = new Map(rows.map((r) => [r.id as number, { id: r.id, title: r.title, status: r.status, branch: r.branch ?? null, worktreePath: r.worktree_path ?? null } as BaseCardRef]));
+    for (const c of cards) {
+      const base = c.baseCardId != null ? byId.get(c.baseCardId) : undefined;
+      if (base) out.set(c.id, base);
+    }
+    return out;
+  }
+
+  /** Cards that depend on the given one (card #124), the archived ones left out. */
+  dependentsOf(cardId: number): Card[] {
+    const rows = this.db.prepare('SELECT id FROM cards WHERE base_card_id = ? AND archived = 0 ORDER BY id').all(cardId) as Row[];
+    return rows.map((r) => this.getCard(r.id));
+  }
+
+  /**
+   * The card a new base would make this one depend on: it must exist, not be the card itself and not
+   * lead back to it (A -> B -> A). Returns the id, or null to depend on none.
+   */
+  private checkBaseCard(cardId: number | null, value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1) throw new RuleError('invalid_base_card', 'O card base precisa ser o número de um card.', 400);
+    if (!this.db.prepare('SELECT 1 FROM cards WHERE id = ?').get(n)) throw new RuleError('invalid_base_card', `O card base #${n} não existe.`, 400);
+    if (cardId !== null) {
+      const seen = new Set<number>();
+      for (let at: number | null = n; at !== null && !seen.has(at); ) {
+        if (at === cardId) {
+          throw new RuleError('invalid_base_card', at === n && n === cardId ? 'Um card não pode depender de si mesmo.' : `O card #${n} já depende deste card: a base formaria um ciclo.`, 400);
+        }
+        seen.add(at);
+        const next = this.db.prepare('SELECT base_card_id FROM cards WHERE id = ?').get(at) as Row | undefined;
+        at = next?.base_card_id ?? null;
+      }
+    }
+    return n;
   }
 
   hasRunningExecution(cardId: number): boolean {
@@ -657,12 +746,16 @@ export class BoardService {
     }
     const tokens = this.tokensOf(rows.map((r) => r.id as number));
     const { subtasks, titles } = this.relatives(rows);
+    const queued = allInfos(this.db);
+    const bases = this.baseCardsOf(rows.map((r) => ({ id: r.id as number, baseCardId: (r.base_card_id ?? null) as number | null })));
     return rows.map((r) => {
       const labelIds = r.label_ids ? String(r.label_ids).split(',').map(Number) : [];
       const repositoryIds = r.repository_ids ? String(r.repository_ids).split(',').map(Number) : [];
       const card = rowToCard(r, labelIds, repositoryIds);
       return {
         ...card,
+        baseCard: bases.get(card.id) ?? null,
+        mergeQueue: queued.get(card.id) ?? null,
         checklist: items.get(card.id) ?? [],
         checklistDone: r.checklist_done,
         checklistTotal: r.checklist_total,
@@ -812,6 +905,7 @@ export class BoardService {
       throw new RuleError('invalid_priority', 'Prioridade vai de 1 (alta) a 4 (baixa).', 400);
     }
     this.assertApp(input.appId);
+    const baseCardId = this.checkBaseCard(null, input.baseCardId);
     input = { ...input, model: checkModel(input.model), effort: checkEffort(input.effort), agent: checkAgent(input.agent), plugins: checkPlugins(input.plugins) };
     const now = nowIso();
     const r = this.db
@@ -852,6 +946,7 @@ export class BoardService {
         input.automationId ?? null,
       );
     const cardId = Number(r.lastInsertRowid);
+    if (baseCardId !== null) this.db.prepare('UPDATE cards SET base_card_id = ? WHERE id = ?').run(baseCardId, cardId);
     for (const labelId of input.labelIds ?? []) {
       this.db.prepare('INSERT OR IGNORE INTO card_labels (card_id, label_id) VALUES (?, ?)').run(cardId, labelId);
     }
@@ -954,6 +1049,10 @@ export class BoardService {
       }
       if (key === 'owner' && value !== 'user' && value !== 'claude') throw new RuleError('invalid_owner', 'Dono é "user" ou "claude".', 400);
       if (key === 'appId') this.assertApp(value as number | null);
+      if (key === 'baseCardId') {
+        if (hasEntry(this.db, id)) throw new RuleError('in_merge_queue', 'O card está na fila de merge. Cancele a fila antes de trocar o card base.');
+        value = this.checkBaseCard(id, value);
+      }
       if (key === 'model') value = checkModel(value as string | null);
       if (key === 'effort') value = checkEffort(value as string | null);
       if (key === 'agent') value = checkAgent(value as string | null);
@@ -1015,6 +1114,9 @@ export class BoardService {
   moveCard(id: number, input: MoveInput, actor: Actor): Card {
     const card = this.getCard(id);
     const to = assertStatus(input.status);
+    if (actor === 'user' && card.status !== to && hasEntry(this.db, id)) {
+      throw new RuleError('in_merge_queue', 'O card está na fila de merge. Cancele a fila antes de movê-lo.');
+    }
     // A move never changes the owner (D86).
     checkMove({ from: card.status, to, actor, hasRunningExecution: this.hasRunningExecution(id) });
     // Changing lists into a newest-first one always lands on top, even from a drag that dropped it lower (D58).
@@ -1056,6 +1158,7 @@ export class BoardService {
   setArchived(id: number, archived: boolean, actor: Actor): Card {
     const card = this.getCard(id);
     if (archived && this.hasRunningExecution(id)) throw new RuleError('card_running', 'Pare a execução antes de arquivar.');
+    if (archived && hasEntry(this.db, id)) throw new RuleError('in_merge_queue', 'O card está na fila de merge. Cancele a fila antes de arquivar.');
     tx(this.db, () => {
       this.db.prepare('UPDATE cards SET archived = ?, updated_at = ? WHERE id = ?').run(archived ? 1 : 0, nowIso(), id);
       this.recordEvent(id, archived ? 'archived' : 'unarchived', {}, actor);
@@ -1192,6 +1295,7 @@ export class BoardService {
   requestAdjustments(id: number, text: string): Card {
     const card = this.getCard(id);
     if (card.status !== 'review') throw new RuleError('wrong_status', 'Ajustes só se pedem para um card em "Em revisão".');
+    if (card.mergeQueue) throw new RuleError('in_merge_queue', 'O card está na fila de merge. Cancele a fila antes de pedir ajustes.');
     if (!text?.trim()) throw new RuleError('invalid_comment', 'Descreva os ajustes.', 400);
     this.addComment(id, { author: 'user', bodyMd: text, kind: 'adjustment' });
     this.setNextPrompt(id, text.trim(), 'adjust');
@@ -1208,7 +1312,8 @@ export class BoardService {
   addUserComment(id: number, text: string): { comment: Comment; card: Card } {
     const comment = this.addComment(id, { author: 'user', bodyMd: text, kind: 'comment' });
     const card = this.getCard(id);
-    if (!REOPEN_ON_COMMENT.includes(card.status) || card.archived || this.hasRunningExecution(id)) return { comment, card };
+    // A card in the merge queue is already approved: the comment is just a comment (cancel the queue to take it back).
+    if (!REOPEN_ON_COMMENT.includes(card.status) || card.archived || this.hasRunningExecution(id) || card.mergeQueue) return { comment, card };
     this.setNextPrompt(id, text.trim(), 'comment');
     this.recordEvent(id, 'reopened_by_comment', { from: card.status }, 'user');
     return { comment, card: this.moveCard(id, { status: 'ready', reason: 'comentário do usuário' }, 'user') };
@@ -1259,6 +1364,7 @@ export class BoardService {
   approve(id: number): Card {
     const card = this.getCard(id);
     if (card.status !== 'review') throw new RuleError('wrong_status', 'Só se aprova um card em "Em revisão".');
+    if (card.mergeQueue) throw new RuleError('in_merge_queue', 'Este card já está na fila de merge.');
     this.recordEvent(id, 'approved', {}, 'user');
     return this.moveCard(id, { status: 'done', reason: 'aprovado' }, 'user');
   }

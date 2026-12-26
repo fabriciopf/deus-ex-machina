@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { paths } from '../config.js';
+import { configForApp, paths } from '../config.js';
 import type { AppContext, RunnerControl } from '../context.js';
 import { nowIso } from '../db/index.js';
 import { AUTO_CONCURRENCY, STATUS_LABELS, UNLIMITED_CONCURRENCY, runLane, type AgentFallbackState, type AgentLimit, type AgentId, type AgentQuotaNote, type Card, type ConcurrencyInfo, type ExecutionStatus, type Status, type UsageSnapshot } from '../shared/domain.js';
@@ -16,7 +16,7 @@ import { isAlive, killTree, processStartTimes, spawnDetached } from './process.j
 import { buildSystemPrompt, buildUserPrompt, formatUserComments, splitCandidate, type PromptKind } from './prompt.js';
 import { applyEvent, emptyState, parseLine, type StreamState } from './stream.js';
 import { FileTail, readTail } from './tail.js';
-import { gitHandoff, useHandoff, type HandoffInfo } from './handoff.js';
+import { gitHandoff, handoffBase, useHandoff, type HandoffInfo } from './handoff.js';
 import { ensureWorkdir } from './worktree.js';
 import { installRunHooks } from './push-guard.js';
 import { boardEnvVars, CLI_NAME } from '../shared/brand.js';
@@ -494,6 +494,7 @@ export class Runner implements RunnerControl {
       if (human) bus.publish({ type: 'execution.progress', cardId: run.cardId, executionId: run.executionId, data: { line: human } });
       // Only Claude Code's own runs read the plan: an OpenRouter or Ollama run is Claude Code on another endpoint (D143).
       if (ev.type === 'rate_limit_event' && run.lane === 'claude' && this.ctx.usage?.update(ev.rate_limit_info)) this.meter.sample(this.ctx.usage.get());
+      if (ev.type === 'codex_rate_limit_event' && run.lane === 'codex') this.ctx.usage?.updateCodex(ev.rate_limits);
     };
     const drainLines = (all: boolean) => {
       for (const line of tail.read(all)) handle(line);
@@ -522,7 +523,10 @@ export class Runner implements RunnerControl {
 
   private async execute(card: Card, run: ActiveRun, initialKind: PromptKind, nextPrompt: string | null): Promise<void> {
     let kind = initialKind;
-    const { config, db, service, bus } = this.ctx;
+    const { db, service, bus } = this.ctx;
+    // The project's own push policy and protected branches (card #122) over the settings: the prompt, the
+    // agent's deny rules and both git hooks below read the same values.
+    const config = configForApp(this.ctx.config, card.appId ? service.listApps(true).find((a) => a.id === card.appId) : null);
 
     let workdir;
     try {
@@ -532,6 +536,12 @@ export class Runner implements RunnerControl {
     }
     service.setRunFields(card.id, { worktreePath: workdir.worktreePath, branch: workdir.branch });
     for (const note of [workdir.baseNote, workdir.guardNote]) {
+      if (note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: note });
+    }
+    // A worktree just created runs the project's setup (.dexm/project.yml, card #121). A failure is
+    // reported on the card and the run goes on: the agent can fix what the setup did not do.
+    if (workdir.created && workdir.worktreePath && this.ctx.project) {
+      const note = await this.ctx.project.setup(card, workdir.worktreePath, workdir.branch);
       if (note) service.addComment(card.id, { author: 'system', kind: 'comment', executionId: run.executionId, bodyMd: note });
     }
     // The card's agent (D92, D93, D125): Claude Code unless the card or the settings choose Antigravity CLI or Codex CLI.
@@ -571,7 +581,7 @@ export class Runner implements RunnerControl {
     if (resumeId && useHandoff(kind, card, config)) {
       handoff = {
         lastSummary: [...previousRuns].reverse().find((e) => e.summaryMd?.trim())?.summaryMd ?? null,
-        git: workdir.branch ? gitHandoff(workdir.workArea, card.baseBranch || config.defaultBaseBranch) : null,
+        git: workdir.branch ? gitHandoff(workdir.workArea, handoffBase(card, config.defaultBaseBranch)) : null,
       };
       resumeId = null;
     }

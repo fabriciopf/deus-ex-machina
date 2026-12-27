@@ -44,8 +44,27 @@ function writeTab(tab: SettingsTab): void {
   }
 }
 
+/** Claude models the Anthropic API or docs list beyond the fixed ones (card #169). Empty offline. */
+function useDiscoveredClaudeModels(enabled: boolean): { id: string; label: string }[] {
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    api.get<{ models: { id: string; label: string }[] }>('/api/providers/claude/models').then(
+      (r) => live && setModels(r.models ?? []),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return models;
+}
+
 function FieldInput({ f, draft, setDraft }: { f: Field; draft: Config; setDraft: (d: Config) => void }) {
   const id = 'cfg-' + f.key;
+  const discovered = useDiscoveredClaudeModels(f.key === 'defaultModel');
+  const extra = discovered.filter((m) => !f.options?.includes(m.id));
   const set = (v: unknown) => setDraft({ ...draft, [f.key]: v });
   if (f.type === 'boolean') {
     return (
@@ -59,9 +78,9 @@ function FieldInput({ f, draft, setDraft }: { f: Field; draft: Config; setDraft:
     return (
       <select id={id} className="input" value={draft[f.key] ?? ''} onChange={(e) => set(e.target.value)}>
         {/* A value typed into config.json by hand (an alias like "opus") still shows. */}
-        {[...f.options!, ...(draft[f.key] && !f.options!.includes(String(draft[f.key])) ? [String(draft[f.key])] : [])].map((o) => (
+        {[...f.options!, ...extra.map((m) => m.id), ...(draft[f.key] && !f.options!.includes(String(draft[f.key])) && !extra.some((m) => m.id === draft[f.key]) ? [String(draft[f.key])] : [])].map((o) => (
           <option key={o} value={o}>
-            {f.optionLabels?.[o] ?? (o || t('settings.view.inherit'))}
+            {f.optionLabels?.[o] ?? extra.find((m) => m.id === o)?.label ?? (o || t('settings.view.inherit'))}
           </option>
         ))}
       </select>

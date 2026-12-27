@@ -195,7 +195,7 @@ export const DEFAULT_CONFIG: Config = {
   tokenWeightCacheRead: DEFAULT_TOKEN_WEIGHTS.cacheRead,
   tokenWeightOutput: DEFAULT_TOKEN_WEIGHTS.output,
   userProfile: '',
-  resumeMode: 'handoff',
+  resumeMode: 'auto',
   autoSplit: true,
   autoPublish: false,
   selfRepoPath: null,
@@ -371,7 +371,7 @@ export function saveConfig(current: Config, patch: Partial<Config>): Config {
   if (next.defaultModel && !isValidModelId(next.defaultModel)) throw new Error(`Modelo inválido: ${next.defaultModel}`);
   next.defaultEffort = String(next.defaultEffort ?? '').trim();
   if (next.defaultEffort && !isEffortLevel(next.defaultEffort)) throw new Error('Effort: use low, medium, high, xhigh ou max.');
-  if (!isResumeMode(next.resumeMode)) throw new Error('Modo de retomada: use handoff ou resume.');
+  if (!isResumeMode(next.resumeMode)) throw new Error('Modo de retomada: use auto, handoff ou resume.');
   if (!isAgentId(next.defaultAgent)) throw new Error('Agente padrão: use claude, antigravity, codex, openrouter ou ollama.');
   next.antigravityBin = String(next.antigravityBin ?? '').trim() || DEFAULT_CONFIG.antigravityBin;
   next.antigravityModel = String(next.antigravityModel ?? '').trim();

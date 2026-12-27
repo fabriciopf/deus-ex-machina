@@ -3,17 +3,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, saveConfig } from '../src/config.js';
-import { capLines, effectiveResumeMode, gitHandoff, handoffSection, HANDOFF_KINDS, useHandoff } from '../src/runner/handoff.js';
+import { autoPrefersResume, AUTO_RESUME_MAX_AGE_MS, capLines, effectiveResumeMode, gitHandoff, handoffSection, HANDOFF_KINDS, useHandoff } from '../src/runner/handoff.js';
 import { buildUserPrompt, type PromptKind } from '../src/runner/prompt.js';
 import { makeContext, tempDir } from './helpers.js';
 
 // Card #232 / D129: taking a delivered card back opens a new session with a handoff package.
 describe('choosing the resume mode', () => {
-  const settings = (resumeMode: 'handoff' | 'resume') => ({ resumeMode });
+  const settings = (resumeMode: 'auto' | 'handoff' | 'resume') => ({ resumeMode });
 
-  it('comes as handoff by default', () => {
-    expect(DEFAULT_CONFIG.resumeMode).toBe('handoff');
-    expect(effectiveResumeMode({ resumeMode: null }, DEFAULT_CONFIG)).toBe('handoff');
+  it('comes as auto by default', () => {
+    expect(DEFAULT_CONFIG.resumeMode).toBe('auto');
+    expect(effectiveResumeMode({ resumeMode: null }, DEFAULT_CONFIG)).toBe('auto');
+  });
+
+  it('auto resumes a recent small session and hands off an old or big one', () => {
+    const now = Date.parse('2026-01-01T12:00:00Z');
+    const run = (minAgo: number, ctx = 20_000, turns = 10) => ({
+      startedAt: new Date(now - (minAgo + 5) * 60_000).toISOString(),
+      endedAt: new Date(now - minAgo * 60_000).toISOString(),
+      turns,
+      tokenParts: { input: 0, cacheWrite: 0, cacheRead: ctx * turns },
+    });
+    expect(autoPrefersResume(null, now)).toBe(false);
+    expect(autoPrefersResume(run(5), now)).toBe(true);
+    expect(autoPrefersResume(run(AUTO_RESUME_MAX_AGE_MS / 60_000 + 1), now)).toBe(false);
+    expect(autoPrefersResume(run(5, 400_000), now)).toBe(false);
+    expect(useHandoff('comment', { resumeMode: null }, settings('auto'), run(5), now)).toBe(false);
+    expect(useHandoff('comment', { resumeMode: null }, settings('auto'), run(300), now)).toBe(true);
+    expect(useHandoff('reply', { resumeMode: null }, settings('auto'), run(300), now)).toBe(false);
   });
 
   it('the card choice wins over the settings', () => {

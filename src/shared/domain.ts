@@ -828,12 +828,13 @@ export const SELF_UPDATE_MODES: SelfUpdateMode[] = ['off', 'notify', 'auto'];
 /**
  * How a card goes back to the agent after a delivery (D129): 'handoff' opens a new session with a
  * package of what was done (description, checklist, last summary, new comments, the branch's git);
- * 'resume' continues the previous session with --resume, rereading all of it on every turn.
+ * 'resume' continues the previous session with --resume, rereading all of it on every turn;
+ * 'auto' picks per run: resume while the session is recent (prompt cache still warm) and small, else handoff.
  */
-export type ResumeMode = 'handoff' | 'resume';
-export const RESUME_MODES: ResumeMode[] = ['handoff', 'resume'];
+export type ResumeMode = 'auto' | 'handoff' | 'resume';
+export const RESUME_MODES: ResumeMode[] = ['auto', 'handoff', 'resume'];
 export function isResumeMode(v: unknown): v is ResumeMode {
-  return v === 'handoff' || v === 'resume';
+  return v === 'auto' || v === 'handoff' || v === 'resume';
 }
 /** How a run started: its card's first session, a resumed session, or a new session with the handoff package. */
 export type SessionMode = 'new' | 'resume' | 'handoff';

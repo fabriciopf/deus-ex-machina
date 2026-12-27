@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { AGENTS, AGENT_LABELS, EFFORT_LABELS, EFFORT_LEVELS, PERMISSION_MODES, REOPEN_ON_COMMENT, RESUME_MODES, STATUSES, UNSEEN_STATUSES, agentLabel, effortLabel, isAgentId, modelFitsAgent, modelLabel, modelOptionsFor, resumeCommand, type AgentId, type App, type Card, type Label, type LinkKind, type Repository, type ResumeMode } from '../shared/domain';
+import { AGENTS, AGENT_LABELS, EFFORT_LABELS, EFFORT_LEVELS, PERMISSION_MODES, REOPEN_ON_COMMENT, RESUME_MODES, STATUSES, UNSEEN_STATUSES, agentLabel, effortLabel, isAgentId, isResumeMode, modelFitsAgent, modelLabel, modelOptionsFor, resumeCommand, type AgentId, type App, type Card, type Label, type LinkKind, type Repository, type ResumeMode } from '../shared/domain';
 import { jiraKeyList } from '../shared/jira';
 import { resolvePluginRules } from '../shared/plugins';
 import { ActionButton, ActionGroup, useBusy } from './ActionButton';
@@ -23,7 +23,7 @@ interface ProjectInfo {
   previewBusy: boolean;
 }
 
-const resumeLabel = (m: ResumeMode) => t(m === 'resume' ? 'card.resumeResume' : 'card.resumeHandoff');
+const resumeLabel = (m: ResumeMode) => t(m === 'resume' ? 'card.resumeResume' : m === 'auto' ? 'card.resumeAuto' : 'card.resumeHandoff');
 
 /** Settings the modal names in the "padrão" option of its selects. */
 interface ConfigDefaults {
@@ -1059,7 +1059,7 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
                   value={card.resumeMode ?? ''}
                   onChange={(e) => void patch({ resumeMode: (e.target.value || null) as ResumeMode | null })}
                 >
-                  <option value="">{t('card.fromSettingsWith', { value: resumeLabel(defaults.resumeMode === 'resume' ? 'resume' : 'handoff') })}</option>
+                  <option value="">{t('card.fromSettingsWith', { value: resumeLabel(isResumeMode(defaults.resumeMode) ? defaults.resumeMode : 'auto') })}</option>
                   {RESUME_MODES.map((m) => (
                     <option key={m} value={m}>
                       {resumeLabel(m)}

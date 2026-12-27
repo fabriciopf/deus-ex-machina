@@ -21,6 +21,7 @@ import type { CardInput, CardPatch } from '../service/board.js';
 import type { Status } from '../shared/domain.js';
 import { callbackPage, clearOpenRouterKey, finishOpenRouterLogin, listOpenRouterModels, openRouterStatus, saveOpenRouterKey, startOpenRouterLogin } from '../providers/openrouter.js';
 import { ollamaStatus } from '../providers/ollama.js';
+import { listClaudeModels } from '../providers/claude-models.js';
 
 type Params = { id: string };
 type Body = Record<string, any>;
@@ -442,6 +443,8 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       throw new RuleError('openrouter_models', (err as Error).message, 400);
     }
   });
+  // New Claude models show up on their own (card #169); empty when offline.
+  app.get('/api/providers/claude/models', async () => ({ models: await listClaudeModels() }));
   app.get('/api/providers/ollama', async () => ollamaStatus(ctx.config.ollamaUrl));
 
   // ---------- import & triage ----------

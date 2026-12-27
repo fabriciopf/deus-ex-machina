@@ -1225,9 +1225,10 @@ function useGatewayModels(agent: AgentId): { id: string; label: string }[] {
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => {
     setModels([]);
-    if (agent !== 'openrouter' && agent !== 'ollama') return;
+    // Claude Code: models the Anthropic API or docs list that the fixed list does not have yet (card #169).
+    if (agent !== 'openrouter' && agent !== 'ollama' && agent !== 'claude') return;
     let live = true;
-    const url = agent === 'openrouter' ? '/api/providers/openrouter/models' : '/api/providers/ollama';
+    const url = agent === 'openrouter' ? '/api/providers/openrouter/models' : agent === 'claude' ? '/api/providers/claude/models' : '/api/providers/ollama';
     api.get<{ models: { id: string; label: string }[] }>(url).then(
       (r) => live && setModels((r.models ?? []).map((m) => ({ id: m.id, label: m.label }))),
       // Not connected, or the server is down: the card keeps the fixed list and what it already has.

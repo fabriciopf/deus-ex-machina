@@ -578,7 +578,7 @@ export class Runner implements RunnerControl {
     // Taking a delivered card back opens a new session with the handoff package (D129), unless the
     // card or the settings ask for --resume. The previous session is not reread on every turn.
     let handoff: HandoffInfo | null = null;
-    if (resumeId && useHandoff(kind, card, config)) {
+    if (resumeId && useHandoff(kind, card, config, previousRuns.at(-1))) {
       handoff = {
         lastSummary: [...previousRuns].reverse().find((e) => e.summaryMd?.trim())?.summaryMd ?? null,
         git: workdir.branch ? gitHandoff(workdir.workArea, handoffBase(card, config.defaultBaseBranch)) : null,

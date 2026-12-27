@@ -189,6 +189,14 @@ describe('runner with the fake claude', () => {
   });
 
   describe('taking a delivered card back (D129)', () => {
+    // These cases are about the handoff package; the default, "auto", would resume a delivery this recent.
+    beforeEach(() => {
+      ctx.config.resumeMode = 'handoff';
+    });
+    afterAll(() => {
+      ctx.config.resumeMode = 'auto';
+    });
+
     async function delivered(extra: Record<string, unknown> = {}) {
       const card = queue('Documento de instalação', 'Escreva o README. [fake:success]', extra);
       ctx.service.addUserComment(card.id, 'comentário antigo do usuário');
@@ -222,6 +230,15 @@ describe('runner with the fake claude', () => {
       expect(d.executions.at(-1)).toMatchObject({ promptKind: 'adjust', sessionMode: 'handoff' });
       expect(d.executions[0].sessionMode).toBe('new');
       expect(d.card.claudeSessionId).toBe(arg(call, '--session-id'));
+    });
+
+    it('"auto", the default, resumes a session that has just delivered', async () => {
+      ctx.config.resumeMode = 'auto';
+      const { card, firstSession } = await delivered();
+      ctx.service.requestAdjustments(card.id, 'Ajuste logo após a entrega.');
+      await runOnce();
+      expect(arg(calls().at(-1)!, '--resume')).toBe(firstSession);
+      expect(execs(card.id).at(-1)!.sessionMode).toBe('resume');
     });
 
     it('a card set to "resume" keeps --resume', async () => {

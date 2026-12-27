@@ -133,7 +133,7 @@ export const FIELDS: Field[] = [
     tab: 'runs',
     type: 'select',
     options: RESUME_MODES,
-    optionLabels: () => ({ handoff: t('settings.opt.resumeHandoff'), resume: t('settings.opt.resumeResume') }),
+    optionLabels: () => ({ auto: t('settings.opt.resumeAuto'), handoff: t('settings.opt.resumeHandoff'), resume: t('settings.opt.resumeResume') }),
     hasHint: true,
   }),
   field({ key: 'autoSplit', tab: 'runs', type: 'boolean', hasHint: true }),

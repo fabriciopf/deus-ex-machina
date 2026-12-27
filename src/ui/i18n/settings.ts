@@ -41,6 +41,7 @@ export const settings = defineMessages(
     'f.resumeMode': 'Retomada depois da entrega',
     'h.resumeMode':
       'como um ajuste, comentário ou volta à fila retoma um card já entregue: sessão nova com o pacote de handoff (resumo, comentários, git da branch) ou a sessão anterior inteira (--resume, relida a cada turno); resposta a pergunta e nova tentativa sempre retomam a sessão',
+    'opt.resumeAuto': 'Automático (recente: sessão anterior; senão handoff)',
     'opt.resumeHandoff': 'Sessão nova com handoff',
     'opt.resumeResume': 'Sessão anterior (--resume)',
     'f.autoSplit': 'Dividir card com lista em tarefas',
@@ -375,6 +376,7 @@ export const settings = defineMessages(
       'f.resumeMode': 'Resuming after a delivery',
       'h.resumeMode':
         'how an adjustment, comment or requeue takes back a delivered card: a new session with the handoff package (summary, comments, the branch’s git) or the whole previous session (--resume, reread on every turn); a reply to a question and a retry always resume the session',
+      'opt.resumeAuto': 'Automatic (recent: previous session; else handoff)',
       'opt.resumeHandoff': 'New session with handoff',
       'opt.resumeResume': 'Previous session (--resume)',
       'f.autoSplit': 'Split a card with a list into tasks',
@@ -703,6 +705,7 @@ export const settings = defineMessages(
       'f.resumeMode': 'Reanudación tras la entrega',
       'h.resumeMode':
         'cómo un ajuste, comentario o vuelta a la cola retoma una tarjeta ya entregada: sesión nueva con el paquete de handoff (resumen, comentarios, git de la rama) o la sesión anterior entera (--resume, releída en cada turno); la respuesta a una pregunta y el reintento siempre reanudan la sesión',
+      'opt.resumeAuto': 'Automático (reciente: sesión anterior; si no, handoff)',
       'opt.resumeHandoff': 'Sesión nueva con handoff',
       'opt.resumeResume': 'Sesión anterior (--resume)',
       'f.autoSplit': 'Dividir una tarjeta con lista en tareas',

@@ -11,12 +11,20 @@ import path from 'node:path';
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 /**
- * A finished-file line: a result mark, an optional vitest project label, then the file path
- * ("✓ test/a.test.ts", "❯ |unit| test/b.test.ts", "× test/c.test.ts"). Since vitest.config.ts split the
- * suite into the `unit` and `integration` projects (card #228), every line carries the label; the old
- * pattern did not expect it and the step stayed at 0% for the whole run (card #321).
+ * The vitest project label before a file path, once the ANSI codes are gone: "|unit| " without
+ * colors, " unit " (two spaces each side) with them, where the colored background replaces the bars.
+ * Colors are on by default even in a pipe; vitest only turns them off under a coding agent
+ * (AI_AGENT, CLAUDECODE), so output captured from an agent's terminal shows only the first form (card #171).
  */
-const RESULT_LINE = /(?:^|\s)[✓✔×✗❯↓]\s+(?:\|[^|\s]+\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
+const LABEL = String.raw`(?:(?:\|[^|\s]+\|\s+)|(?:[\w.-]+\s{2}))?`;
+const FILE = String.raw`(\S+\.test\.[cm]?[jt]sx?)\b`;
+/**
+ * A finished-file line: a result mark, an optional project label, then the file path
+ * ("✓ test/a.test.ts", "❯ |unit| test/b.test.ts", "×  integration  test/c.test.ts"). Since
+ * vitest.config.ts split the suite into the `unit` and `integration` projects (card #228), every line
+ * carries the label (card #321).
+ */
+const RESULT_LINE = new RegExp(String.raw`(?:^|\s)[✓✔×✗❯↓]\s+${LABEL}${FILE}`);
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;]*m/g;
 
@@ -41,8 +49,8 @@ export function countTestFiles(cwd: string): number {
 }
 
 /**
- * Reads the test output as it arrives and calls `onPercent` each time the percentage of finished
- * files changes. Lines can be split between chunks; files are counted once (a retried test reports
+ * Reads the test output as it arrives and calls `onPercent` each time the number of finished files
+ * changes (not only the percentage: with more than 100 files the first one is still 0%). Lines can be split between chunks; files are counted once (a retried test reports
  * its file again). Stops at 100 even if the output names more files than the total.
  */
 export function testProgress(total: number, onPercent: (percent: number, done: number) => void): (chunk: string) => void {
@@ -58,16 +66,15 @@ export function testProgress(total: number, onPercent: (percent: number, done: n
       if (m) seen.add(m[1].replace(/\\/g, '/'));
     }
     const done = Math.min(seen.size, total);
-    const percent = Math.floor((done / total) * 100);
-    if (percent !== last) {
-      last = percent;
-      onPercent(percent, done);
+    if (done !== last) {
+      last = done;
+      onPercent(Math.floor((done / total) * 100), done);
     }
   };
 }
 
 /** A failed test ("FAIL  |integration| test/a.test.ts > suite > case") or a failed file ("× test/a.test.ts"). */
-const FAILED_LINE = /(?:^|\s)(?:FAIL|[×✗])\s+(?:\|[^|\s]+\|\s+)?(\S+\.test\.[cm]?[jt]sx?)\b/;
+const FAILED_LINE = new RegExp(String.raw`(?:^|\s)(?:FAIL|[×✗])\s+${LABEL}${FILE}`);
 /** An unhandled error vitest attributes to a file: it fails the run with every test green. */
 const ORIGIN_LINE = /originated in "(\S+\.test\.[cm]?[jt]sx?)" test file/;
 

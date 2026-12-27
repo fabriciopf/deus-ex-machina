@@ -39,6 +39,25 @@ describe('test progress of a publication (card #213)', () => {
     ]);
   });
 
+  it('reads the colored label, which has no bars (card #171)', () => {
+    const seen: number[] = [];
+    const feed = testProgress(2, (_p, d) => seen.push(d));
+    feed(' \u001b[32m✓\u001b[39m \u001b[30;45m integration \u001b[49;39m test/a.test.ts > suite > case 53ms\n');
+    feed(' \u001b[31m×\u001b[39m \u001b[30;46m unit \u001b[49;39m test/b.test.ts > suite > case 9ms\n');
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('counts the first file of a suite with more than 100, still at 0% (card #171)', () => {
+    const seen: [number, number][] = [];
+    const feed = testProgress(105, (p, d) => seen.push([p, d]));
+    feed(' RUN\n');
+    feed('✓ test/a.test.ts (1 test)\n');
+    expect(seen).toEqual([
+      [0, 0],
+      [0, 1],
+    ]);
+  });
+
   it('never passes 100% and stays quiet without a total', () => {
     const seen: number[] = [];
     const feed = testProgress(1, (p) => seen.push(p));
@@ -97,6 +116,29 @@ describe('files a failed run names (card #342)', () => {
 
   it('returns null when the output names no file, so the caller repeats everything', () => {
     expect(failedTestFiles('Error: Cannot find module vitest/config\n')).toBeNull();
+  });
+});
+
+describe('real vitest output (card #171)', () => {
+  // A passing and a failing test in a project, run by the real vitest, with and without colors.
+  it.each([
+    ['colored', { FORCE_COLOR: '1' }],
+    ['plain', { NO_COLOR: '1' }],
+  ])('counts the files and names the failed one in %s output', async (_name, colors) => {
+    const dir = tempDir('cb-vitest-out-');
+    fs.mkdirSync(path.join(dir, 'test'));
+    fs.writeFileSync(path.join(dir, 'vitest.config.mjs'), "export default { test: { globals: true, projects: [{ extends: true, test: { name: 'integration', include: ['test/*.test.ts'] } }] } };\n");
+    fs.writeFileSync(path.join(dir, 'test', 'ok.test.ts'), "it('passes', () => {});\n");
+    fs.writeFileSync(path.join(dir, 'test', 'bad.test.ts'), "it('fails', () => expect(1).toBe(2));\n");
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
+    for (const k of ['FORCE_COLOR', 'NO_COLOR']) delete env[k];
+    let done = 0;
+    const feed = testProgress(2, (_p, d) => (done = d));
+    const vitest = path.resolve('node_modules/vitest/vitest.mjs');
+    const r = await runCommand(process.execPath, [vitest, 'run', '--reporter=verbose', '--root', dir], dir, { ...env, ...colors }, feed);
+    expect(r.ok).toBe(false);
+    expect(done).toBe(2);
+    expect(failedTestFiles(r.out)).toEqual(['test/bad.test.ts']);
   });
 });
 

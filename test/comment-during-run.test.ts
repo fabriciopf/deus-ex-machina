@@ -61,6 +61,8 @@ beforeEach(() => {
   ctx.config.maxConcurrency = 1;
   ctx.config.runTimeoutMinutes = 0;
   ctx.config.autoSplit = false;
+  // "auto", the default, would resume a session this recent instead of handing off.
+  ctx.config.resumeMode = 'handoff';
 });
 
 describe('comments written while a run is in progress (D104)', () => {

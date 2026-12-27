@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { App, CardDetail, CardSummary, Comment, Label, PublishState, Repository, RunnerState, SelfUpdateState, CodexUsageSnapshot, UsageSnapshot } from '../shared/domain';
+import type { App, BranchStatus, CardDetail, CardSummary, Comment, Label, PublishState, Repository, RunnerState, SelfUpdateState, CodexUsageSnapshot, UsageSnapshot } from '../shared/domain';
 import type { AgendaState } from '../shared/agenda';
 import type { SlackState } from '../shared/slack';
 import type { MailState } from '../shared/mail';
@@ -78,9 +78,11 @@ export interface BoardData {
   publish: PublishState | null;
   /** Update of the Board from its git remote (D89). */
   selfUpdate: SelfUpdateState | null;
+  /** Branch status of the cards with a worktree, by card id (card #178). */
+  branches?: Record<number, BranchStatus>;
 }
 
-export type CardDetailResponse = CardDetail & { openQuestion: Comment | null };
+export type CardDetailResponse = CardDetail & { openQuestion: Comment | null; branchStatus?: BranchStatus | null };
 
 export interface BusMessage {
   type: string;

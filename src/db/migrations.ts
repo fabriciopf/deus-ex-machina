@@ -432,4 +432,11 @@ ALTER TABLE cards ADD COLUMN base_card_id INTEGER REFERENCES cards(id) ON DELETE
 CREATE INDEX cards_base_card ON cards(base_card_id);
 `,
   },
+  {
+    // The card's merge button (card #178) uses the merge queue without approving the card.
+    version: 23,
+    sql: `
+ALTER TABLE merge_queue ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

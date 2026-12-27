@@ -639,3 +639,43 @@ describe('card that depends on another (card #124)', () => {
     expect(ctx.service.getCardDetail(dirty.id).events.some((e) => e.type === 'base_merged')).toBe(false);
   });
 });
+
+// Card #178: the card's merge button uses the queue without approving the card.
+describe('merge asked from the card', () => {
+  it('merges the branch of a card of a project with the queue off and leaves the card and its worktree', async () => {
+    const f = fixture({ autoMerge: false });
+    const card = await reviewCard(f, { MANUAL: 'x\n' });
+    const res = await fetch(`${url}/api/cards/${card.id}/merge`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(((await res.json()) as Card).mergeQueue).toMatchObject({ manual: true });
+    await until(() => !infoOf(ctx.db, card.id));
+    expect(comments(card.id)).toMatch(/Merge concluído/);
+    expect(status(card.id)).toBe('review');
+    expect(git(f.origin, 'show', 'main:MANUAL')).toBe('x');
+    expect(fs.existsSync(card.worktreePath!)).toBe(true);
+  });
+
+  it('with the queue on, leaves ship and clean-up to the approval', async () => {
+    const f = fixture();
+    const card = await reviewCard(f, { MANUAL: 'x\n' });
+    queue.mergeNow(card.id);
+    await until(() => !infoOf(ctx.db, card.id));
+    expect(status(card.id)).toBe('review');
+    expect(fs.existsSync(path.join(f.out, `ship-${card.id}`))).toBe(false);
+    queue.approve(card.id);
+    await until(() => status(card.id) === 'done');
+    expect(fs.existsSync(path.join(f.out, `ship-${card.id}`))).toBe(true);
+  });
+
+  it('a conflict on a card that is not in review stays where it is, with the reason', async () => {
+    const f = fixture({ autoMerge: false });
+    const card = await reviewCard(f, { 'a.txt': 'da branch\n' });
+    ctx.service.moveCard(card.id, { status: 'waiting_third_party' }, 'user');
+    fs.writeFileSync(path.join(f.repo, 'a.txt'), 'da base\n');
+    git(f.repo, 'commit', '-qam', 'base');
+    git(f.repo, 'push', '-q', 'origin', 'main');
+    queue.mergeNow(card.id);
+    await until(() => !infoOf(ctx.db, card.id));
+    expect(status(card.id)).toBe('waiting_third_party');
+    expect(comments(card.id)).toMatch(/Não fiz o merge/);
+  });
+});

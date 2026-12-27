@@ -69,6 +69,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
       mail: ctx.mail?.get() ?? null,
       publish: ctx.publisher?.state() ?? null,
       selfUpdate: ctx.selfUpdate?.state() ?? null,
+      branches: ctx.branches?.snapshot() ?? {},
     };
   });
 
@@ -127,7 +128,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
 
   app.get<{ Params: Params }>('/api/cards/:id', async (req) => {
     const detail = s.getCardDetail(num(req.params.id));
-    return { ...detail, openQuestion: s.lastQuestion(detail.card.id) };
+    return { ...detail, openQuestion: s.lastQuestion(detail.card.id), branchStatus: (await ctx.branches?.one(detail.card.id)) ?? null };
   });
 
   app.post('/api/cards', async (req) => {
@@ -229,6 +230,11 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
 
   // Approving goes through the merge queue when the card's project has autoMerge on (card #122).
   app.post<{ Params: Params }>('/api/cards/:id/approve', async (req) => (ctx.mergeQueue ? ctx.mergeQueue.approve(num(req.params.id)) : s.approve(num(req.params.id))));
+  // The card's merge button (card #178): the branch goes to the base without the card being approved.
+  app.post<{ Params: Params }>('/api/cards/:id/merge', async (req) => {
+    if (!ctx.mergeQueue) throw new RuleError('merge_queue_off', 'A fila de merge não está ativa neste servidor.', 409);
+    return ctx.mergeQueue.mergeNow(num(req.params.id));
+  });
   app.post<{ Params: Params }>('/api/cards/:id/merge-cancel', async (req) => {
     if (!ctx.mergeQueue) throw new RuleError('merge_queue_off', 'A fila de merge não está ativa neste servidor.', 409);
     return ctx.mergeQueue.cancel(num(req.params.id));

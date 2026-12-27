@@ -19,6 +19,8 @@ export interface MergeEntry {
   prUrl: string | null;
   attempt: number;
   cancelRequested: boolean;
+  /** Asked with the card's merge button (card #178): the merge does not approve the card. */
+  manual: boolean;
   enqueuedAt: string;
   startedAt: string | null;
 }
@@ -32,6 +34,7 @@ const toEntry = (r: Row): MergeEntry => ({
   prUrl: r.pr_url ?? null,
   attempt: r.attempt ?? 1,
   cancelRequested: r.cancel_requested === 1,
+  manual: r.manual === 1,
   enqueuedAt: r.enqueued_at,
   startedAt: r.started_at ?? null,
 });
@@ -53,8 +56,8 @@ export function hasEntry(db: Db, cardId: number): boolean {
   return !!db.prepare('SELECT 1 FROM merge_queue WHERE card_id = ?').get(cardId);
 }
 
-export function insertEntry(db: Db, cardId: number, repo: string): void {
-  db.prepare("INSERT INTO merge_queue (card_id, repo, state, enqueued_at) VALUES (?, ?, 'queued', ?)").run(cardId, repo, nowIso());
+export function insertEntry(db: Db, cardId: number, repo: string, manual = false): void {
+  db.prepare("INSERT INTO merge_queue (card_id, repo, state, enqueued_at, manual) VALUES (?, ?, 'queued', ?, ?)").run(cardId, repo, nowIso(), manual ? 1 : 0);
 }
 
 export function updateEntry(
@@ -100,6 +103,7 @@ export function allInfos(db: Db): Map<number, MergeQueueInfo> {
         prUrl: e.prUrl,
         attempt: e.attempt,
         cancelRequested: e.cancelRequested,
+        manual: e.manual,
         since: e.enqueuedAt,
       }),
     );

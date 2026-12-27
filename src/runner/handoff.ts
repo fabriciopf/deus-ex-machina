@@ -13,12 +13,44 @@ export const HANDOFF_KINDS: readonly PromptKind[] = ['adjust', 'comment', 'midru
 
 /** The mode a card uses: its own choice, else the settings. */
 export function effectiveResumeMode(card: Pick<Card, 'resumeMode'>, config: Pick<Config, 'resumeMode'>): ResumeMode {
-  return card.resumeMode ?? config.resumeMode ?? 'handoff';
+  return card.resumeMode ?? config.resumeMode ?? 'auto';
+}
+
+/** Auto mode resumes only while the prompt cache is probably still warm (the 1h TTL, with a margin). */
+export const AUTO_RESUME_MAX_AGE_MS = 50 * 60 * 1000;
+/** ...and while the conversation is small: the average context per turn of the last run, in tokens. */
+export const AUTO_RESUME_MAX_CONTEXT = 150_000;
+
+/** What auto mode needs to know about the session's last run. */
+export interface SessionActivity {
+  endedAt: string | null;
+  startedAt: string;
+  turns: number;
+  tokenParts: { input: number; cacheWrite: number; cacheRead: number } | null;
+}
+
+/** Auto mode: true when the previous session is recent and small enough to resume cheaply. */
+export function autoPrefersResume(last: SessionActivity | null | undefined, now = Date.now()): boolean {
+  if (!last) return false;
+  const at = Date.parse(last.endedAt ?? last.startedAt);
+  if (!Number.isFinite(at) || now - at > AUTO_RESUME_MAX_AGE_MS) return false;
+  const p = last.tokenParts;
+  if (p && last.turns > 0 && (p.input + p.cacheWrite + p.cacheRead) / last.turns > AUTO_RESUME_MAX_CONTEXT) return false;
+  return true;
 }
 
 /** True when a run that would resume a session opens a new one with the handoff package instead. */
-export function useHandoff(kind: PromptKind, card: Pick<Card, 'resumeMode'>, config: Pick<Config, 'resumeMode'>): boolean {
-  return HANDOFF_KINDS.includes(kind) && effectiveResumeMode(card, config) === 'handoff';
+export function useHandoff(
+  kind: PromptKind,
+  card: Pick<Card, 'resumeMode'>,
+  config: Pick<Config, 'resumeMode'>,
+  last?: SessionActivity | null,
+  now = Date.now(),
+): boolean {
+  if (!HANDOFF_KINDS.includes(kind)) return false;
+  const mode = effectiveResumeMode(card, config);
+  if (mode === 'auto') return !autoPrefersResume(last, now);
+  return mode === 'handoff';
 }
 
 /** What git says about the card's branch, as handed to the new session. */

@@ -607,6 +607,10 @@ export class BoardService {
     return { cleared: true };
   }
 
+  hasEvent(cardId: number, type: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM events WHERE card_id = ? AND type = ? LIMIT 1').get(cardId, type);
+  }
+
   recordEvent(cardId: number, type: string, payload: Record<string, unknown>, author: Actor): void {
     this.db
       .prepare('INSERT INTO events (card_id, type, payload_json, author, created_at) VALUES (?, ?, ?, ?, ?)')

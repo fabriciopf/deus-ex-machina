@@ -10,6 +10,7 @@ import { deleteEntry, getEntry, hasEntry, insertEntry, listEntries, updateEntry 
 import { RuleError } from '../service/rules.js';
 import { PRODUCT_NAME } from '../shared/brand.js';
 import type { App, BaseCardRef, Card, MergeStep } from '../shared/domain.js';
+import { originBase } from './branch-status.js';
 import { mainCheckout } from './lifecycle.js';
 
 /**
@@ -234,6 +235,11 @@ export class MergeQueue {
   plan(card: Card): MergePlan {
     const app: App | null = card.appId ? (this.ctx.service.listApps(true).find((a) => a.id === card.appId) ?? null) : null;
     if (!app?.autoMerge) return { kind: 'off' };
+    return this.target(card);
+  }
+
+  /** Whether the card's branch can go through the queue: its own worktree, of a GitHub repository. */
+  private target(card: Card): Exclude<MergePlan, { kind: 'off' }> {
     if (!card.worktreePath || !card.branch || !fs.existsSync(card.worktreePath)) return { kind: 'skip', why: 'o card não tem worktree com branch (não há código a mesclar)' };
     const repo = mainCheckout(card.worktreePath);
     if (!repo || samePath(repo, card.worktreePath)) return { kind: 'skip', why: 'o card não roda num worktree próprio' };
@@ -275,6 +281,29 @@ export class MergeQueue {
     return service.getCard(cardId);
   }
 
+  /**
+   * The card's merge button (card #178): the same pipeline for any card with a worktree, whatever its
+   * project. It does not approve: the card stays where it is, and keeps its worktree until it is done.
+   */
+  mergeNow(cardId: number): Card {
+    const { service, db } = this.ctx;
+    const card = service.getCard(cardId);
+    if (hasEntry(db, cardId)) throw new RuleError('in_merge_queue', 'Este card já está na fila de merge.');
+    if (card.status === 'running' || card.status === 'ready' || service.hasRunningExecution(cardId)) {
+      throw new RuleError('wrong_status', 'O agente está com este card: faça o merge quando ele entregar.');
+    }
+    const blocker = this.blocker(cardId);
+    if (blocker) throw new RuleError('depends_on_card', `Este card depende do card #${blocker.id}, que ainda não foi concluído.`);
+    const plan = this.target(card);
+    if (plan.kind === 'skip') throw new RuleError('cannot_merge', `Não dá para fazer o merge: ${plan.why}.`);
+    service.recordEvent(cardId, 'merge_asked', {}, 'user');
+    insertEntry(db, cardId, plan.repo, true);
+    this.note(cardId, 'Merge pedido por você: a fila atualiza a branch com a base, roda o check, abre o PR, espera o CI e faz o merge.');
+    this.changed(cardId);
+    void this.pump(plan.repo);
+    return service.getCard(cardId);
+  }
+
   /** Takes the card out of the queue. The one being merged stops at the end of its current step. */
   cancel(cardId: number): Card {
     const { service, db } = this.ctx;
@@ -283,7 +312,7 @@ export class MergeQueue {
     if (entry.state === 'queued') {
       deleteEntry(db, cardId);
       service.recordEvent(cardId, 'merge_cancelled', {}, 'user');
-      service.addComment(cardId, { author: 'system', bodyMd: 'A fila de merge foi cancelada por você. O card continua em "Em revisão".' });
+      service.addComment(cardId, { author: 'system', bodyMd: `A fila de merge foi cancelada por você.${entry.manual ? '' : ' O card continua em "Em revisão".'}` });
     } else {
       updateEntry(db, cardId, { cancelRequested: true, detail: 'Cancelando ao fim da etapa atual' });
     }
@@ -452,10 +481,20 @@ export class MergeQueue {
 
   private settle(cardId: number, out: Outcome): void {
     const { service, db } = this.ctx;
+    const manual = getEntry(db, cardId)?.manual ?? false;
+    const review = service.getCard(cardId).status === 'review';
+    const stays = manual ? '' : '\n\nO card continua em "Em revisão". Aprove de novo quando estiver resolvido.';
+    // A merge asked by the button only sends work back to the agent for a card waiting for review.
+    if (manual && !review && out.kind === 'agent') out = toUser(`Não fiz o merge: ${out.why}.${out.log ? fence(out.log) : ''}`);
     switch (out.kind) {
       case 'done': {
         deleteEntry(db, cardId);
         service.recordEvent(cardId, 'merge_done', { merged: out.merged }, 'system');
+        if (manual) {
+          this.note(cardId, ['**Merge concluído.**', ...out.notes].join('\n\n'));
+          this.changed(cardId);
+          return;
+        }
         // The approval was the user's: the card goes to "Concluída" with that authority (the Board never moves a card there on its own).
         // Before the closing note: a comment on the card would tell the clean-up of card #121 it may run again.
         service.moveCard(cardId, { status: 'done', reason: out.merged ? 'mesclado pela fila de merge' : 'aprovado (nada a mesclar)' }, 'user');
@@ -477,14 +516,14 @@ export class MergeQueue {
       case 'user': {
         deleteEntry(db, cardId);
         service.recordEvent(cardId, 'merge_failed', {}, 'system');
-        this.note(cardId, `**Fila de merge parada.** ${out.bodyMd}\n\nO card continua em "Em revisão". Aprove de novo quando estiver resolvido.`);
+        this.note(cardId, `**Fila de merge parada.** ${out.bodyMd}${stays}`);
         this.changed(cardId);
         return;
       }
       case 'cancelled': {
         deleteEntry(db, cardId);
         service.recordEvent(cardId, 'merge_cancelled', {}, 'user');
-        this.note(cardId, 'A fila de merge foi cancelada por você. O card continua em "Em revisão".');
+        this.note(cardId, `A fila de merge foi cancelada por você.${manual ? '' : ' O card continua em "Em revisão".'}`);
         this.changed(cardId);
         return;
       }
@@ -543,7 +582,7 @@ export class MergeQueue {
     const wt = card.worktreePath;
     const branch = card.branch;
     if (!wt || !branch || !fs.existsSync(wt)) return toUser('O worktree do card não existe mais, então não há o que mesclar.');
-    if (card.status !== 'review') return toUser(`O card não está mais em "Em revisão" (está em "${card.status}").`);
+    if (entry.manual ? card.status === 'running' || card.status === 'ready' : card.status !== 'review') return toUser(`O card não está mais em "Em revisão" (está em "${card.status}").`);
     if (service.hasRunningExecution(cardId)) return toUser('O agente está executando este card agora.');
     const app = card.appId ? service.listApps(true).find((a) => a.id === card.appId) : null;
     const effective = configForApp(config, app);
@@ -600,14 +639,9 @@ export class MergeQueue {
     return toUser(`A \`${base}\` mudou ${MAX_PASSES} vezes enquanto o card esperava o CI. Aprove de novo para a fila tentar outra vez.`);
   }
 
-  /** origin's branch the PR targets: the card's own base, else the repository's default. */
-  private async baseOf(repo: string, wanted: string): Promise<string | null> {
-    const has = async (name: string) => (await this.git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${name}`])).code === 0;
-    if (wanted && (await has(wanted))) return wanted;
-    const head = await this.git(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
-    if (head.code === 0 && head.stdout.trim().startsWith('origin/')) return head.stdout.trim().slice('origin/'.length);
-    for (const name of ['main', 'master']) if (await has(name)) return name;
-    return null;
+  /** origin's branch the PR targets. */
+  private baseOf(repo: string, wanted: string): Promise<string | null> {
+    return originBase(this.exec, repo, wanted);
   }
 
   // 1. bring the branch up to date with the base
@@ -808,15 +842,24 @@ export class MergeQueue {
     await this.git(r.wt, ['merge', '--ff-only', r.ref]);
 
     const project = this.ctx.project;
+    const card = this.ctx.service.getCard(r.cardId);
+    const manual = getEntry(this.ctx.db, r.cardId)?.manual ?? false;
+    // Merged by the button before the approval of a project with the queue on: the approval runs `ship` and the clean-up.
+    if (manual && card.status === 'review' && this.plan(card).kind === 'queue') {
+      return { kind: 'done', merged: true, notes: [...notes, 'O `ship` e a limpeza rodam quando você aprovar o card.'] };
+    }
     if (project) {
       this.setStep(r.cardId, 'ship', 'Rodando o ship do projeto');
       const shipped = await project.ship(r.cardId);
       if (shipped.text) this.note(r.cardId, shipped.text);
       if (!shipped.ok) {
-        return toUser(`O PR foi mesclado em \`${r.base}\`, mas o \`ship\` falhou.\n\nO código já está na base e nada foi desfeito. Resolva e aprove de novo: a fila vê o PR mesclado e vai direto ao ship.`);
+        return toUser(`O PR foi mesclado em \`${r.base}\`, mas o \`ship\` falhou.\n\nO código já está na base e nada foi desfeito. Resolva e aprove (ou peça o merge) de novo: a fila vê o PR mesclado e vai direto ao ship.`);
       }
-      this.setStep(r.cardId, 'cleanup', 'Limpando o worktree e a branch');
-      await project.cleanup(r.cardId);
+      // A card merged by the button and not done yet keeps its worktree: more work may come.
+      if (!manual || card.status === 'done') {
+        this.setStep(r.cardId, 'cleanup', 'Limpando o worktree e a branch');
+        await project.cleanup(r.cardId);
+      }
     }
     return { kind: 'done', merged: true, notes };
   }

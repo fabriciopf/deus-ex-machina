@@ -17,6 +17,7 @@
   --warn-soft: #fff1c2;
   --info: #0b66c3;
   --info-soft: #dbeafe;
+  --merged: #6e5dc6;
   --shadow: 0 1px 1px rgba(9, 30, 66, 0.2), 0 0 1px rgba(9, 30, 66, 0.25);
   --overlay: rgba(9, 30, 66, 0.55);
   --code-bg: #f1f2f4;
@@ -43,6 +44,7 @@
     --warn-soft: #43390f;
     --info: #85b8ff;
     --info-soft: #1c2b41;
+    --merged: #9f8fef;
     --shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
     --overlay: rgba(0, 0, 0, 0.65);
     --code-bg: #22272b;
@@ -69,6 +71,7 @@
   --warn-soft: #43390f;
   --info: #85b8ff;
   --info-soft: #1c2b41;
+  --merged: #9f8fef;
   --shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
   --overlay: rgba(0, 0, 0, 0.65);
   --code-bg: #22272b;
@@ -3838,3 +3841,26 @@ html[data-busy] body::before {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Branch status of a card's worktree (card #178): the color is the state. */
+.branch-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+.branch-icon.b-ready { color: var(--ok); }
+.branch-icon.b-behind { color: var(--warn); }
+.branch-icon.b-dirty { color: var(--info); }
+.branch-icon.b-conflict { color: var(--danger); }
+.branch-icon.b-merged { color: var(--merged); }
+
+.branch-box {
+  margin: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.branch-box .branch-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }

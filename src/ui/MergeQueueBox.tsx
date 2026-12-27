@@ -14,7 +14,7 @@ export function MergeQueueBox({ info, onCancel }: { info: MergeQueueInfo; onCanc
       <div className="section-title">
         {info.state === 'running' && <span className="spinner" />} {t('card.merge.title')}
       </div>
-      <div className="small">{t('card.merge.intro')}</div>
+      <div className="small">{t(info.manual ? 'card.merge.manualIntro' : 'card.merge.intro')}</div>
       <div className="small">
         {t('card.merge.position', { position: info.position, total: info.total })}
         {info.state === 'queued' ? ` · ${t('card.merge.waiting')}` : ''}

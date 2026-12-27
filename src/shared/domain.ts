@@ -450,8 +450,28 @@ export interface App {
 export const MERGE_STEPS = ['sync', 'check', 'push', 'ci', 'merge', 'ship', 'cleanup'] as const;
 export type MergeStep = (typeof MERGE_STEPS)[number];
 
+/**
+ * Where the branch of a card's worktree stands against origin's base (card #178), one color each:
+ * empty = no commits of its own; ready = can be merged; behind = the base moved, no conflict;
+ * conflict = merging the base would conflict; dirty = uncommitted work; merged = already in the base.
+ */
+export type BranchState = 'empty' | 'ready' | 'behind' | 'conflict' | 'dirty' | 'merged';
+
+export interface BranchStatus {
+  state: BranchState;
+  base: string;
+  branch: string;
+  ahead: number;
+  behind: number;
+  dirty: boolean;
+  /** Why the merge button cannot be used now; null when it can. */
+  blocked: 'queued' | 'running' | 'depends' | 'dirty' | 'nothing' | null;
+}
+
 /** Where an approved card is on its way to the base branch: shown on the card and on its tile. */
 export interface MergeQueueInfo {
+  /** Asked with the card's merge button (card #178), not by approving it: the card does not move. */
+  manual?: boolean;
   /** 'queued' waits for the cards ahead; 'running' is the one the repository's queue is working on. */
   state: 'queued' | 'running';
   /** 1 = the card being merged (or the next one); counted among the cards queued for the same repository. */

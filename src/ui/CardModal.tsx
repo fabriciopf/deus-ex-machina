@@ -11,6 +11,7 @@ import { useImagePaste } from './paste-image';
 import { Timeline } from './Timeline';
 import { CardLink } from './CardLink';
 import { MergeQueueBox } from './MergeQueueBox';
+import { BranchBox } from './BranchStatusView';
 import { opensElsewhere } from './card-url';
 
 /** What `GET /api/cards/:id/project` says about the card's `.dexm/project.yml` (card #121). */
@@ -482,6 +483,10 @@ export function CardModal({ cardId, apps, labels, repositories = [], onClose, on
 
             {card.mergeQueue && (
               <MergeQueueBox info={card.mergeQueue} onCancel={() => run(() => api.post(`/api/cards/${cardId}/merge-cancel`), t('card.merge.cancelAsked'))} />
+            )}
+
+            {detail.branchStatus && (
+              <BranchBox status={detail.branchStatus} onMerge={() => run(() => api.post(`/api/cards/${cardId}/merge`), t('card.branchMergeAsked'))} />
             )}
 
             <ActionGroup locked={!settled || isBusy('approve')}>

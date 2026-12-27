@@ -2,6 +2,8 @@ import { forwardRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent } 
 import { coverAgent, showsChecklistOnTile, type App, type CardSummary, type Label, type Repository, type Status } from '../shared/domain';
 import { fmtDate, isOverdue } from './api';
 import { toggleLabelsExpanded, useLabelsExpanded } from './label-display';
+import { BranchIcon } from './BranchStatusView';
+import { useBranchStatus } from './branch-status';
 import { AgentAvatar } from './AgentIcon';
 import { useDefaultAgent } from './default-agent';
 import { statusLabel, statusShortLabel, t } from './i18n';
@@ -36,6 +38,7 @@ export const CardTile = forwardRef<HTMLDivElement, Props>(function CardTile(
   const cardLabels = card.labelIds.map((id) => labels.get(id)).filter((l): l is Label => !!l);
   const labelsExpanded = useLabelsExpanded();
   const defaultAgent = useDefaultAgent();
+  const branch = useBranchStatus(card.id);
   // The labels sit inside the clickable tile: the click toggles them and must not open the card.
   const onLabelsClick = (e: MouseEvent) => {
     e.stopPropagation();
@@ -155,6 +158,7 @@ export const CardTile = forwardRef<HTMLDivElement, Props>(function CardTile(
           </span>
         )}
         {card.dueDate && <span className={'badge' + (overdue ? ' overdue' : '')}>⏱ {fmtDate(card.dueDate, false).slice(0, 5)}</span>}
+        {branch && <BranchIcon status={branch} />}
         {pr && <span className="badge">PR</span>}
         {card.baseCard && (
           <span

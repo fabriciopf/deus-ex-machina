@@ -1,3 +1,4 @@
+import type { BranchStatusService } from './project/branch-status.js';
 import type { Config } from './config.js';
 import type { AgyQuotaReading, AgyUsageWindow, ConcurrencyInfo, AgentFallbackState, AgentLimit } from './shared/domain.js';
 import type { Db } from './db/index.js';
@@ -65,6 +66,8 @@ export interface AppContext {
   project?: ProjectLifecycle;
   /** The merge queue on approval, for projects with `autoMerge` (card #122). */
   mergeQueue?: MergeQueue;
+  /** Branch status of the cards with a worktree (card #178). */
+  branches?: BranchStatusService;
   /** Update of the Board from the remote it was cloned from (D89). */
   selfUpdate?: SelfUpdateControl;
   /** Arguments of the running `dexm start`, reused by the restart after a publication. */

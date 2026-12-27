@@ -266,6 +266,22 @@ Because the queue is serial, the second of two cards approved in a row is update
 
 With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.
 
+
+### Branch status and the merge button
+
+A card with a worktree of a GitHub repository shows a branch icon on its cover and, when open, the state of the branch against `origin/<base>` (the card's base branch, else the repository's default):
+
+| Color | State |
+|---|---|
+| gray | no commits of its own |
+| green | ready to merge |
+| yellow | the base moved, no conflict (the merge updates the branch first) |
+| red | merging the base would conflict |
+| blue | uncommitted changes in the worktree |
+| purple | already merged |
+
+**Merge into `<base>`** runs the steps of the merge queue below for that card, whether or not its project has the queue on, without approving it: the card stays in its column and keeps its worktree until it is done. In a project with the queue on, a card still in review gets `ship` and the clean-up when you approve it. A conflict, a red check or a red CI sends a card in review back to the agent; on any other card it is only reported.
+
 ## Tracking
 
 **Tracking**, the first item of the header menu (☰), shows the board over time, like a burndown. Pick a period (7, 14, 30 or 90 days, or everything) and a project. The view rebuilds each day from the list changes the Board already records, so it needs no setup and covers the whole history.

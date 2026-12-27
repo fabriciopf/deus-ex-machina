@@ -18,6 +18,7 @@ import { AutomationEngine, automationsOf } from './service/automations.js';
 import { Publisher } from './publish/publisher.js';
 import { ProjectLifecycle } from './project/lifecycle.js';
 import { MergeQueue } from './project/merge-queue.js';
+import { BranchStatusService } from './project/branch-status.js';
 import { SelfUpdater } from './publish/self-update.js';
 import { relaunch } from './publish/relaunch.js';
 import { claudeHomeDir } from './config.js';
@@ -121,6 +122,8 @@ async function start(args: string[]): Promise<void> {
   ctx.project = project;
   const mergeQueue = new MergeQueue(ctx);
   ctx.mergeQueue = mergeQueue;
+  const branches = new BranchStatusService(ctx);
+  ctx.branches = branches;
   ctx.selfUpdate = selfUpdater;
   const app = await buildApp(ctx, { allowAnyHost: !isLoopback });
   await app.listen({ port, host });
@@ -129,6 +132,7 @@ async function start(args: string[]): Promise<void> {
   selfUpdater.schedule();
   project.start();
   mergeQueue.start();
+  branches.start();
   const agenda = new AgendaWatcher(ctx);
   ctx.agenda = agenda;
   agenda.start();
@@ -154,6 +158,7 @@ async function start(args: string[]): Promise<void> {
     selfUpdater.close();
     project.close();
     mergeQueue.close();
+    branches.close();
     await runner.close();
     await app.close();
     ctx.db.close();

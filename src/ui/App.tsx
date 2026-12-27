@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { setBranches } from './branch-status';
 import type { Card, CardSummary, Status } from '../shared/domain';
 import { statusLabel, t } from './i18n';
 import { LanguageMenu } from './LanguageMenu';
@@ -124,6 +125,7 @@ export function App() {
         highestCardId: board.cards.reduce((max, c) => Math.max(max, c.id), board.highestCardId ?? 0),
         links: board.cards.flatMap((c) => (c.links ?? []).map((l) => l.value)),
       });
+      setBranches(board.branches);
       setData(board);
       if (view === 'archived') setArchived((await api.get<BoardData>('/api/board?archived=1')).cards);
     } catch (err) {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import spawn from 'cross-spawn';
 
 /**
  * Local paths written in a card's texts (card #309). The browser does not open file:// from an
@@ -91,13 +92,43 @@ export function resolveOpenTarget(raw: string, baseDirs: (string | null | undefi
   return null;
 }
 
+type Exists = (file: string) => boolean;
+
+/**
+ * The VS Code command, or null when there is none. On macOS the app comes without `code` on the
+ * PATH until the user installs it from the editor, so the one inside the app is used (card #195).
+ * Elsewhere the installer puts it on the PATH and the name is enough.
+ */
+export function vscodeCommand(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: Exists = fs.existsSync): string | null {
+  if (platform !== 'darwin') return 'code';
+  if ((env.PATH ?? '').split(':').some((dir) => dir && exists(path.posix.join(dir, 'code')))) return 'code';
+  const inApp = 'Visual Studio Code.app/Contents/Resources/app/bin/code';
+  return ['/Applications', path.posix.join(os.homedir(), 'Applications')].map((dir) => path.posix.join(dir, inApp)).find(exists) ?? null;
+}
+
 /** The command that opens the target: VS Code for a file, the file manager for a folder. */
-export function openCommand(target: OpenTarget, platform: NodeJS.Platform = process.platform): { cmd: string; args: string[] } {
+export function openCommand(
+  target: OpenTarget,
+  platform: NodeJS.Platform = process.platform,
+  code: string | null = vscodeCommand(platform),
+): { cmd: string; args: string[] } {
   if (target.kind === 'file') {
+    // Only macOS gets here without VS Code: -t is the default text editor, which never runs the file.
+    if (!code) return { cmd: 'open', args: ['-t', target.path] };
     const at = target.line ? `${target.path}:${target.line}${target.column ? `:${target.column}` : ''}` : target.path;
-    return { cmd: 'code', args: ['--goto', at] };
+    return { cmd: code, args: ['--goto', at] };
   }
   if (platform === 'win32') return { cmd: 'explorer.exe', args: [target.path] };
   if (platform === 'darwin') return { cmd: 'open', args: [target.path] };
   return { cmd: 'xdg-open', args: [target.path] };
+}
+
+/** Starts the program apart from the server; rejects when it cannot start (e.g. not on the PATH). */
+export function launchDetached(cmd: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('spawn', () => resolve());
+    child.on('error', reject);
+    child.unref();
+  });
 }

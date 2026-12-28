@@ -20,37 +20,18 @@ beforeAll(() => {
     '15': { headRefName: 'cb/9-y', baseRefName: 'develop', isCrossRepository: true, state: 'OPEN' },
     '': { headRefName: 'cb/1-current', baseRefName: 'develop', isCrossRepository: false, state: 'OPEN' },
   };
-  if (process.platform === 'win32') {
-    // Card #721: Windows does not run a `#!/bin/sh` file, and a bare `gh` is only looked up as gh.com or
-    // gh.exe. The fake is node.exe itself under the name gh.exe: `gh pr view 12 --json …` makes node run
-    // the file `pr` from the guard's cwd (this folder) with `view 12 --json …` as its arguments.
-    const exe = path.join(dir, 'gh.exe');
-    try {
-      fs.linkSync(process.execPath, exe);
-    } catch {
-      fs.copyFileSync(process.execPath, exe);
-    }
-    fs.writeFileSync(
-      path.join(dir, 'pr'),
-      `const t = ${JSON.stringify(table)};\nlet sel = process.argv[3] ?? '';\nif (sel.startsWith('--')) sel = '';\nconst r = t[sel];\nif (!r) process.exit(1);\nconsole.log(JSON.stringify(r));\n`,
-    );
-  } else {
-    fs.writeFileSync(
-      path.join(dir, 'gh'),
-      `#!/bin/sh\nTABLE='${JSON.stringify(table)}'\nsel="$3"\ncase "$sel" in --*) sel="";; esac\nnode -e 'const t=JSON.parse(process.argv[1]);const r=t[process.argv[2]];if(!r){process.exit(1)}console.log(JSON.stringify(r))' "$TABLE" "$sel"\n`,
-      { mode: 0o755 },
-    );
-  }
+  fs.writeFileSync(
+    path.join(dir, 'gh'),
+    `#!/bin/sh\nTABLE='${JSON.stringify(table)}'\nsel="$3"\ncase "$sel" in --*) sel="";; esac\nnode -e 'const t=JSON.parse(process.argv[1]);const r=t[process.argv[2]];if(!r){process.exit(1)}console.log(JSON.stringify(r))' "$TABLE" "$sel"\n`,
+    { mode: 0o755 },
+  );
 });
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
-
-// On Windows the variable is usually spelled `Path`; adding a second `PATH` key would leave two.
-const PATH_KEY = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
 
 function guard(command: string): number | null {
   const r = spawnSync('node', [GUARD], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }),
-    env: { ...process.env, [PATH_KEY]: `${dir}${path.delimiter}${process.env[PATH_KEY] ?? ''}` },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
     encoding: 'utf8',
   });
   return r.status;

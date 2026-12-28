@@ -83,6 +83,8 @@ export interface AppContext {
 
 export interface PublisherControl {
   onDelivered(cardId: number): unknown;
+  /** Main checkout of the Board's own repository. */
+  selfRepo?(): string | null;
   state(): PublishState;
   publishNow(): void;
   retry(entryId: number): void;

@@ -18,6 +18,7 @@ import { applyEvent, emptyState, parseLine, type StreamState } from './stream.js
 import { FileTail, readTail } from './tail.js';
 import { gitHandoff, handoffBase, useHandoff, type HandoffInfo } from './handoff.js';
 import { ensureWorkdir } from './worktree.js';
+import { adoptWorktree } from '../project/adopt.js';
 import { installRunHooks } from './push-guard.js';
 import { boardEnvVars, CLI_NAME } from '../shared/brand.js';
 
@@ -825,6 +826,8 @@ export class Runner implements RunnerControl {
         bodyMd: `${summary}\n\n_${Who} não reportou o fim explicitamente (não chamou card_submit_for_review); este é o texto final da execução._`,
       });
     }
+    // The agent may have made the card's worktree itself (card #188): recorded before the card moves on.
+    adoptWorktree(this.ctx, run.cardId);
     // A comment the user wrote during the run and the agent never saw sends the card back to the
     // queue, with the comment as the next prompt of the same session (D104). A stopped, failed or
     // split run keeps its target: "Tentar de novo" already carries the user's new comments (D94).

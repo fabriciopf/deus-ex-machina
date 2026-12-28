@@ -177,12 +177,7 @@ async function reviewCard(f: Fixture, files: Record<string, string>, base?: Card
 const comments = (id: number) => ctx.service.getCardDetail(id).comments.map((c) => c.bodyMd).join('\n---\n');
 const status = (id: number) => ctx.service.getCard(id).status;
 
-// Card #721: on Windows every git and sh call costs ~100 ms, and in the whole suite (half the cores,
-// the other integration files running alongside) two cards merged in a row took longer than 30 s;
-// the file alone passed. The waits get 100 s and the describes that merge get 150 s per test.
-const MERGE_TEST_TIMEOUT = 150_000;
-
-async function until(fn: () => boolean, ms = 100_000): Promise<void> {
+async function until(fn: () => boolean, ms = 30000): Promise<void> {
   const end = Date.now() + ms;
   while (!fn()) {
     if (Date.now() > end) throw new Error('timeout');
@@ -239,7 +234,7 @@ describe('per-project settings', () => {
   });
 });
 
-describe('merge queue on approval (card #122)', { timeout: MERGE_TEST_TIMEOUT }, () => {
+describe('merge queue on approval (card #122)', () => {
   it('two cards approved in a row merge one after the other, each tested on top of the previous', async () => {
     const f = fixture();
     const a = await reviewCard(f, { 'fA.txt': 'a\n' });
@@ -531,7 +526,7 @@ describe('gh checks output', () => {
   });
 });
 
-describe('card that depends on another (card #124)', { timeout: MERGE_TEST_TIMEOUT }, () => {
+describe('card that depends on another (card #124)', () => {
   const info = (id: number) => infoOf(ctx.db, id);
   const mergeOrder = (f: Fixture) => {
     git(f.repo, 'fetch', '-q', 'origin');
@@ -646,7 +641,7 @@ describe('card that depends on another (card #124)', { timeout: MERGE_TEST_TIMEO
 });
 
 // Card #178: the card's merge button uses the queue without approving the card.
-describe('merge asked from the card', { timeout: MERGE_TEST_TIMEOUT }, () => {
+describe('merge asked from the card', () => {
   it('merges the branch of a card of a project with the queue off and leaves the card and its worktree', async () => {
     const f = fixture({ autoMerge: false });
     const card = await reviewCard(f, { MANUAL: 'x\n' });

@@ -14,7 +14,6 @@ const EFFORT_ENUM = EFFORT_LEVELS as [EffortLevel, ...EffortLevel[]];
 import { VERSION } from '../version.js';
 import { formatUserComments } from '../runner/prompt.js';
 import { MCP_NAME, PRODUCT_NAME } from '../shared/brand.js';
-import { undoDoubleEscape as md } from '../shared/escaped-markdown.js';
 
 /** Who is calling: an execution started by the runner, or an interactive session. */
 export interface McpSession {
@@ -305,7 +304,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         const card = s.createCard(
           {
             title: args.title,
-            descriptionMd: md(args.description),
+            descriptionMd: args.description,
             appId: resolveApp(args.app) ?? null,
             labelIds: args.labels ? s.resolveLabels(args.labels) : [],
             repositoryIds: args.repositories ? s.resolveRepositories(args.repositories) : [],
@@ -374,7 +373,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
           cardId,
           {
             title: args.title,
-            descriptionMd: md(args.description),
+            descriptionMd: args.description,
             priority: args.priority,
             dueDate: args.dueDate,
             appId: resolveApp(args.app),
@@ -431,7 +430,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     (args) =>
       guard(() => {
         const id = resolveCardId(args.id);
-        s.addComment(id, { author: 'claude', bodyMd: md(args.text), kind: 'comment', executionId: ownExecution(id)?.id ?? null });
+        s.addComment(id, { author: 'claude', bodyMd: args.text, kind: 'comment', executionId: ownExecution(id)?.id ?? null });
         return ok('Comentário registrado.');
       }),
   );
@@ -527,9 +526,8 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         const unread = inboxBeforeEnding(id, 'card_ask_user');
         if (unread) return unread;
         const exec = ownExecution(id);
-        const question = md(args.question);
-        s.addComment(id, { author: 'claude', bodyMd: question, kind: 'question', executionId: exec?.id ?? null, options: args.options ?? null });
-        return ok(finishWith(id, 'question', { question }));
+        s.addComment(id, { author: 'claude', bodyMd: args.question, kind: 'question', executionId: exec?.id ?? null, options: args.options ?? null });
+        return ok(finishWith(id, 'question', { question: args.question }));
       }),
   );
 
@@ -544,9 +542,8 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         const id = resolveCardId(args.id);
         const unread = inboxBeforeEnding(id, 'card_wait_third_party');
         if (unread) return unread;
-        const reason = md(args.reason);
-        s.addComment(id, { author: 'claude', bodyMd: `Aguardando terceiro: ${reason}`, kind: 'comment', executionId: ownExecution(id)?.id ?? null });
-        return ok(finishWith(id, 'third_party', { reason }));
+        s.addComment(id, { author: 'claude', bodyMd: `Aguardando terceiro: ${args.reason}`, kind: 'comment', executionId: ownExecution(id)?.id ?? null });
+        return ok(finishWith(id, 'third_party', { reason: args.reason }));
       }),
   );
 
@@ -583,11 +580,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         }
         const unread = inboxBeforeEnding(id, 'card_split');
         if (unread) return unread;
-        const { children } = s.splitCard(
-          id,
-          { tasks: args.tasks.map((t) => ({ title: t.title, description: md(t.description) })), context: md(args.context) },
-          'claude',
-        );
+        const { children } = s.splitCard(id, { tasks: args.tasks, context: args.context }, 'claude');
         const list = children.map((c) => `- #${c.id} ${c.title}`).join('\n');
         const setting = ctx.config.maxConcurrency;
         const slots = setting === AUTO_CONCURRENCY || setting === UNLIMITED_CONCURRENCY ? null : Math.max(0, Number(setting) || 0);
@@ -662,7 +655,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
     },
     (args) =>
       guard(() => {
-        const draft: AutomationDraft = { name: args.name, instruction: md(args.instruction), trigger: args.trigger, appId: resolveApp(args.app) ?? null, priority: args.priority };
+        const draft: AutomationDraft = { name: args.name, instruction: args.instruction, trigger: args.trigger, appId: resolveApp(args.app) ?? null, priority: args.priority };
         const a = automationsOf(ctx).create({ request: args.request ?? '', draft, enabled: args.enabled });
         return ok({ created: automationView(a), webhookPath: `/api/automations/hook/${a.token}` });
       }),
@@ -687,7 +680,7 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         const cur = store.get(args.automationId);
         const draft: AutomationDraft = {
           name: args.name ?? cur.name,
-          instruction: md(args.instruction) ?? cur.instruction,
+          instruction: args.instruction ?? cur.instruction,
           trigger: args.trigger ?? cur.trigger,
           appId: cur.appId,
           priority: args.priority ?? cur.priority,
@@ -713,9 +706,8 @@ export function createMcpServer(ctx: AppContext, session: McpSession): McpServer
         const checked = ctx.project ? await ctx.project.check(id) : null;
         if (checked && !checked.ok) return fail(checked.message ?? 'Entrega recusada pelo check do projeto.');
         const exec = ownExecution(id);
-        const summary = md(args.summary);
-        s.addComment(id, { author: 'claude', bodyMd: summary, kind: 'run_summary', executionId: exec?.id ?? null });
-        if (exec) ctx.db.prepare('UPDATE executions SET summary_md = ? WHERE id = ?').run(summary, exec.id);
+        s.addComment(id, { author: 'claude', bodyMd: args.summary, kind: 'run_summary', executionId: exec?.id ?? null });
+        if (exec) ctx.db.prepare('UPDATE executions SET summary_md = ? WHERE id = ?').run(args.summary, exec.id);
         return ok(finishWith(id, 'review', { reason: 'entregue para revisão' }));
       }),
   );

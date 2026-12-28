@@ -1,6 +1,4 @@
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import path from 'node:path';
 import { isAlive, killTree, spawnTree } from '../runner/process.js';
 
 /** How much of a script's output is kept for a comment or a tool reply. */
@@ -32,42 +30,6 @@ export interface ScriptOptions {
 
 const tail = (s: string, n = OUTPUT_TAIL) => (s.length > n ? `…${s.slice(-n)}` : s);
 
-/** A `sh.exe` in one of the folders of the PATH, the way Windows looks a bare `sh` up. */
-function shOnPath(env: NodeJS.ProcessEnv): boolean {
-  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
-  const dirs = (key ? env[key] ?? '' : '').split(path.delimiter).filter(Boolean);
-  return dirs.some((dir) => fs.existsSync(path.join(dir, 'sh.exe')));
-}
-
-/**
- * The shell of the contract commands, for `win32` (card #721). Git for Windows only puts its `cmd/`
- * folder on the PATH, so a Board started from PowerShell had no `sh` and every command failed with
- * `spawn sh ENOENT`. A `sh.exe` on the PATH wins (Git Bash, MSYS2, Cygwin); else the one shipped with
- * Git, found from `git --exec-path` (<root>/mingw64/libexec/git-core): its `bin/sh.exe` puts `/usr/bin`
- * on the PATH, so `ls`, `cp` and `tr` work in the scripts. Exported for the tests.
- */
-export function resolveWindowsShell(env: NodeJS.ProcessEnv = process.env): string {
-  if (shOnPath(env)) return 'sh';
-  const r = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true, env });
-  const execPath = r.status === 0 ? (r.stdout ?? '').trim() : '';
-  if (execPath) {
-    const root = path.resolve(execPath, '..', '..', '..');
-    for (const rel of ['bin/sh.exe', 'usr/bin/sh.exe']) {
-      const candidate = path.join(root, rel);
-      if (fs.existsSync(candidate)) return candidate;
-    }
-  }
-  return 'sh';
-}
-
-let shellCache: string | null = null;
-/** `sh`, or on Windows the shell found by resolveWindowsShell (looked up once per process). */
-export function contractShell(): string {
-  if (process.platform !== 'win32') return 'sh';
-  shellCache ??= resolveWindowsShell();
-  return shellCache;
-}
-
 /**
  * Runs one contract command with `sh -c`, in its own process group so a timeout or a newer preview can
  * stop the whole tree. Never rejects: a script that cannot start is a failed result.
@@ -79,7 +41,7 @@ export function startScript(command: string, opts: ScriptOptions): ScriptRun {
   if (opts.logFile) log = fs.createWriteStream(opts.logFile, { flags: 'w' });
   let child;
   try {
-    child = spawnTree(contractShell(), ['-c', command], { cwd: opts.cwd, env: { ...process.env, ...opts.env } });
+    child = spawnTree('sh', ['-c', command], { cwd: opts.cwd, env: { ...process.env, ...opts.env } });
   } catch (err) {
     log?.end();
     return { pid: null, done: Promise.resolve({ ok: false, code: null, timedOut: false, output: (err as Error).message, ms: 0 }) };

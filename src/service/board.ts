@@ -611,6 +611,17 @@ export class BoardService {
     return !!this.db.prepare('SELECT 1 FROM events WHERE card_id = ? AND type = ? LIMIT 1').get(cardId, type);
   }
 
+  /** The card's worktree was recorded after the card was done or archived, and it has not ended again since. */
+  adoptedAfterEnd(cardId: number): boolean {
+    const last = this.db
+      .prepare(
+        `SELECT type FROM events WHERE card_id = ? AND (type IN ('worktree_adopted', 'archived')
+           OR (type = 'moved' AND json_extract(payload_json, '$.to') = 'done')) ORDER BY id DESC LIMIT 1`,
+      )
+      .get(cardId) as { type: string } | undefined;
+    return last?.type === 'worktree_adopted';
+  }
+
   recordEvent(cardId: number, type: string, payload: Record<string, unknown>, author: Actor): void {
     this.db
       .prepare('INSERT INTO events (card_id, type, payload_json, author, created_at) VALUES (?, ?, ?, ?, ?)')

@@ -1,21 +1,19 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { boardHome, expandHome, protectedBranchList } from '../config.js';
 import type { AppContext } from '../context.js';
 import { nowIso } from '../db/index.js';
 import { slugify } from '../runner/worktree.js';
-import { copySource, mergedLine, mergeTrees, ownCopies, treeWithout } from './copies.js';
 import { git, runCommand, type CmdResult } from './git.js';
 import { isBoardEnvKey } from '../shared/brand.js';
 
 /**
  * Public mirror of the Board (D66). The Board's own repository has no remote: the public copy lives
  * in another checkout (`mirrorRepoPath`) whose origin is on GitHub. When a card of the Board reaches
- * "Concluída", what changed in the publish branch since its previous copy, without the excluded paths
- * (DECISIONS.md), is merged in 3 ways into the mirror's base branch (card #722): what only the public
- * branch has, such as what another install of the Board published, stays. The result becomes one commit,
- * is pushed to a `cb/<id>-<slug>` branch and gets a draft PR. With no earlier copy to merge against, the
- * commit is the whole tree, as before card #722. When the gh account can write to the public repository (`mirrorAutoMerge`, card #211; off by default since card #220), the PR
+ * "Concluída", the tree of the publish branch, without the excluded paths (DECISIONS.md), becomes one
+ * commit on top of the mirror's base branch, is pushed to a `cb/<id>-<slug>` branch and gets a draft
+ * PR. When the gh account can write to the public repository (`mirrorAutoMerge`, card #211; off by default since card #220), the PR
  * is opened ready and merged at once. Everything happens in the mirror's object store: its working tree and checked-out branch stay
  * as they are. Never forced, never to a protected branch.
  */
@@ -277,10 +275,23 @@ export class Mirror {
     const sourceSha = git(mirror, ['rev-parse', sourceRef]).out;
 
     // 3. Its tree without the excluded paths, through a throwaway index.
-    const exclude = splitList(config.mirrorExclude);
-    const own = treeWithout(mirror, sourceRef, exclude);
-    if (!own.tree) throw new MirrorError(own.error);
-    const sourceTree = own.tree;
+    const index = path.join(os.tmpdir(), `cb-mirror-index-${process.pid}-${Date.now()}`);
+    const ienv = { ...process.env, GIT_INDEX_FILE: index };
+    let tree: string;
+    try {
+      const rt = git(mirror, ['read-tree', sourceRef], ienv);
+      if (!rt.ok) throw new MirrorError(`\`git read-tree\` falhou:${fence(rt.out)}`);
+      for (const p of splitList(config.mirrorExclude)) {
+        // -f: the same path loose in the public checkout makes git refuse; --cached never touches that file.
+        const rm = git(mirror, ['rm', '--cached', '-r', '-f', '-q', '--ignore-unmatch', '--', p], ienv);
+        if (!rm.ok) throw new MirrorError(`Não consegui tirar \`${p}\` da árvore:${fence(rm.out)}`);
+      }
+      const wt = git(mirror, ['write-tree'], ienv);
+      if (!wt.ok) throw new MirrorError(`\`git write-tree\` falhou:${fence(wt.out)}`);
+      tree = wt.out;
+    } finally {
+      fs.rmSync(index, { force: true });
+    }
 
     // 4. The card's branch: reuse it while its PR is open (the new commit goes on top), else a new name.
     const stem = `cb/${card.id}-${slugify(card.title)}`;
@@ -306,30 +317,9 @@ export class Mirror {
     }
 
     // A reused branch behind the public base: the base becomes a second parent of the new commit, so
-    // the PR has no conflict.
+    // the PR has no conflict. The tree stays the Board's, which is what the branch exists to carry.
     const behindBase = parent !== baseSha.out && !git(mirror, ['merge-base', '--is-ancestor', baseSha.out, parent]).ok;
     const parentTree = git(mirror, ['rev-parse', `${parent}^{tree}`]).out;
-
-    // 3-way merge (card #722): only what the Board changed since the base goes over the public branch.
-    // With no base, the whole tree, as before: the Board's tree also wins over the base it merges.
-    // A reused branch behind the public base is merged over the public base alone: what the branch
-    // carried is an earlier copy of the Board, so the Board's changes since the base bring it again,
-    // and the branch stays only as the first parent. Merging the branch itself with the public base
-    // would conflict for good wherever both changed a line, even after an update.
-    const publicTip = behindBase ? baseSha.out : parent;
-    const mb = this.copyBase(mirror, sourceRef, [publicTip], baseSha.out, source, exclude);
-    let tree = sourceTree;
-    /** What the public side has before the Board's changes: the guards scan only what the Board adds over it. */
-    const oursTree = mb && behindBase ? git(mirror, ['rev-parse', `${baseSha.out}^{tree}`]).out : parentTree;
-    if (mb) {
-      const merged = mergeTrees(mirror, mb.tree, oursTree, sourceTree);
-      if (!merged.tree) {
-        throw new MirrorError(
-          `A \`${source}\` do Board e a \`${base}\` pública mudaram as mesmas linhas desde \`${mb.commit.slice(0, 7)}\`${merged.conflicts.length ? ` em: ${merged.conflicts.map((f) => `\`${f}\``).join(', ')}` : ''}. Não enviei nada, para não desfazer o que só a \`${base}\` pública tem. Use Atualizar no Board, que junta a \`${base}\` pública à \`${source}\` (e pede o merge à mão se for preciso), e comente no card para tentar de novo.`,
-        );
-      }
-      tree = merged.tree;
-    }
     // Asked only when a PR is about to exist: a blocked push or an unchanged tree without PR never calls gh for it.
     const checkAccess = async () => (config.mirrorAutoMerge && slug ? this.mergeAccess(slug, mirror, env) : null);
     if (parentTree === tree && !behindBase) {
@@ -342,7 +332,7 @@ export class Mirror {
 
     // 5. Guards: secrets (built-in, always on), then private terms, in the lines added and the title.
     const title = `Card #${card.id}: ${card.title}`;
-    const diffRun = git(mirror, ['diff', '--unified=0', oursTree, tree]);
+    const diffRun = git(mirror, ['diff', '--unified=0', parentTree, tree]);
     // Without the diff there is nothing to scan: failing closed beats pushing unchecked.
     if (!diffRun.ok) throw new MirrorError(`Não consegui gerar o diff para a varredura de segredos:${fence(diffRun.out)}`);
     const diff = diffRun.out;
@@ -368,13 +358,12 @@ export class Mirror {
     const access = await checkAccess();
 
     // 6. Commit (author = the mirror's own git identity) and push, never forced.
-    const stat = git(mirror, ['diff', '--stat', oursTree, tree]).out;
+    const stat = git(mirror, ['diff', '--stat', parentTree, tree]).out;
     const message = [
       title,
       '',
       `Synced from the Board's ${source} (${sourceSha.slice(0, 7)}).`,
-      ...(mb ? [mergedLine(base, mb.commit)] : []),
-      ...(behindBase ? ['', mb ? `Also merges ${base} (${baseSha.out.slice(0, 7)}).` : `Also merges ${base} (${baseSha.out.slice(0, 7)}), resolved to the Board's tree.`] : []),
+      ...(behindBase ? ['', `Also merges ${base} (${baseSha.out.slice(0, 7)}), resolved to the Board's tree.`] : []),
     ].join('\n');
     const parents = behindBase ? ['-p', parent, '-p', baseSha.out] : ['-p', parent];
     // commit-tree ignores commit.gpgsign (measured): sign explicitly when the mirror checkout asks for it,
@@ -391,7 +380,7 @@ export class Mirror {
       const body = [
         `${title}`,
         '',
-        `${mb ? `Changes of the Board's \`${source}\` (${sourceSha.slice(0, 7)}) since ${mb.commit.slice(0, 7)}, merged into \`${base}\`` : `Tree of the Board's \`${source}\` (${sourceSha.slice(0, 7)})`}${exclude.length ? `, without ${exclude.map((p) => `\`${p}\``).join(', ')}` : ''}.`,
+        `Tree of the Board's \`${source}\` (${sourceSha.slice(0, 7)})${splitList(config.mirrorExclude).length ? `, without ${splitList(config.mirrorExclude).map((p) => `\`${p}\``).join(', ')}` : ''}.`,
         '',
         '```',
         stat,
@@ -420,40 +409,15 @@ export class Mirror {
       openPr
         ? `Repositório público atualizado: novo commit \`${sha.slice(0, 7)}\` na branch \`${branch}\`, no PR que já estava aberto: ${openPr}`
         : `Push feito para o repositório público na branch \`${branch}\` (\`${sha.slice(0, 7)}\`)${prUrl ? ` e ${opened}: ${prUrl}` : slug ? '' : '; o \`origin\` não é do GitHub, então não abri PR'}.`,
-      mb
-        ? `São as mudanças da \`${source}\` do Board (\`${sourceSha.slice(0, 7)}\`) desde \`${mb.commit.slice(0, 7)}\`, mescladas na \`${base}\` pública: inclui o que outros cards publicaram e ainda não estava lá, e o que só a \`${base}\` pública tem continua lá.`
-        : `É a \`${source}\` do Board (\`${sourceSha.slice(0, 7)}\`) inteira sobre a \`${base}\` pública: inclui o que outros cards publicaram e ainda não estava lá.`,
+      `É a \`${source}\` do Board (\`${sourceSha.slice(0, 7)}\`) inteira sobre a \`${base}\` pública: inclui o que outros cards publicaram e ainda não estava lá.`,
       behindBase
-        ? `A \`${base}\` pública tinha andado desde que a branch foi aberta: o commit também a mescla (\`${baseSha.out.slice(0, 7)}\`)${mb ? '.' : ', com a árvore do Board valendo nos conflitos.'}`
+        ? `A \`${base}\` pública tinha andado desde que a branch foi aberta: o commit também a mescla (\`${baseSha.out.slice(0, 7)}\`), com a árvore do Board valendo nos conflitos.`
         : null,
       merged?.note ?? (prUrl && access && !access.method ? access.why : null),
       fence(stat).trim(),
     ];
     this.comment(cardId, lines.filter(Boolean).join('\n\n'));
     return { status: 'pushed', branch, commit: sha, prUrl, updated: !!openPr, merged: !!merged?.ok };
-  }
-
-  /**
-   * Base of the 3-way merge of the Board's tree into the public branch (card #722), or null for the whole
-   * tree (no earlier copy of this Board there, as in the first one). Of the two candidates, the newer:
-   * - the latest public commit the Board's branch has merged (an update, D151): its tree is what both
-   *   sides agree on, conflicts the update resolved included;
-   * - the Board's commit behind its newest copy in `tips`, without the excluded paths, when no update
-   *   took that copy in yet.
-   */
-  private copyBase(mirror: string, sourceRef: string, tips: string[], publicBase: string, source: string, exclude: string[]): { commit: string; tree: string } | null {
-    const [copy] = ownCopies(mirror, tips, source, exclude, { ref: sourceRef, limit: 1 });
-    const merged = git(mirror, ['merge-base', sourceRef, publicBase]);
-    if (merged.ok && merged.out && (!copy || git(mirror, ['merge-base', '--is-ancestor', copy, merged.out]).ok)) {
-      const tree = git(mirror, ['rev-parse', `${merged.out}^{tree}`]);
-      if (tree.ok) return { commit: merged.out, tree: tree.out };
-    }
-    if (!copy) return null;
-    const from = copySource(mirror, copy);
-    if (!from) return null;
-    const tree = treeWithout(mirror, from, exclude);
-    if (!tree.tree) throw new MirrorError(tree.error);
-    return { commit: from, tree: tree.tree };
   }
 
   /**

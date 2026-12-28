@@ -2,7 +2,7 @@
 // Stand-in for the Claude Code CLI in tests: same flags, same stream-json shape, real MCP calls
 // to the Board. The scenario comes from a "[fake:<name>]" tag in the prompt; a resume without a
 // tag behaves as "success".
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -161,6 +161,14 @@ switch (scenario) {
     }
     if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ scenario, replies }) + '\n');
     result({ result: 'Pronto.' });
+    break;
+  }
+  case 'own_worktree': {
+    // The agent of a card with no repository makes the worktree itself (card #188).
+    const repo = /\[repo:([^\]]+)\]/.exec(prompt)[1];
+    const id = process.env.DEXM_CARD_ID;
+    execFileSync('git', ['worktree', 'add', '-q', '--no-track', '-b', `cb/${id}-tema`, `${repo}-cb${id}`], { cwd: repo });
+    result({ result: 'Feito na worktree.' });
     break;
   }
   case 'no_report':

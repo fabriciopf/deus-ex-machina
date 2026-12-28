@@ -78,8 +78,7 @@ export function listWorktrees(repo: string): WorktreeEntry[] {
     const wt = /^worktree (.+)$/m.exec(block);
     if (!wt) continue;
     const br = /^branch refs\/heads\/(.+)$/m.exec(block);
-    // git writes forward slashes on Windows too (C:/Users/…); path.resolve gives the form the cards keep (card #721).
-    out.push({ path: path.resolve(wt[1].trim()), branch: br ? br[1].trim() : null });
+    out.push({ path: wt[1].trim(), branch: br ? br[1].trim() : null });
   }
   return out;
 }
@@ -547,6 +546,8 @@ export class ProjectLifecycle {
       return;
     }
     if (!card.worktreePath || this.cleaning.has(id) || this.cleanedOnce.has(id)) return;
+    // Its worktree was only found after the end (card #188): recording it must not delete the folder.
+    if (this.ctx.service.adoptedAfterEnd(id)) return;
     void this.cleanup(id);
   }
 

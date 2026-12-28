@@ -343,6 +343,27 @@ describe('runner with the fake claude', () => {
     expect(git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim()).toBe('main');
   });
 
+  it('(h2) a card with no repo gets the worktree its agent made, and the next run works in it (card #188)', async () => {
+    const parent = fs.realpathSync(tempDir('cb-ws-'));
+    const repo = path.join(parent, 'jogo');
+    fs.mkdirSync(repo);
+    const git = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    const app = ctx.service.createApp({ name: 'Jogo', path: repo } as any);
+
+    const card = queue('Atributos', `[fake:own_worktree] [repo:${repo}]`, { appId: app.id });
+    await runOnce();
+    const c = ctx.service.getCard(card.id);
+    expect(c).toMatchObject({ status: 'review', repoPath: repo, branch: `cb/${card.id}-tema`, worktreePath: `${repo}-cb${card.id}` });
+
+    ctx.service.moveCard(card.id, { status: 'ready' }, 'user');
+    ctx.service.updateCard(card.id, { descriptionMd: '[fake:success]' }, 'user');
+    await runOnce();
+    expect(ctx.service.getCard(card.id)).toMatchObject({ branch: `cb/${card.id}-tema`, worktreePath: `${repo}-cb${card.id}` });
+    expect(fs.realpathSync(calls().at(-1)!.cwd)).toBe(`${repo}-cb${card.id}`);
+  });
+
   it('(i) a bad repo path fails before spawning, with a clear message', async () => {
     const before = calls().length;
     const card = queue('Repo inexistente', '[fake:success]', { repoPath: path.join(ctx.home, 'nao-existe') });

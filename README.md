@@ -139,7 +139,7 @@ claude -p --output-format stream-json --verbose [--max-turns N] [--model M] [--e
 ```
 
 - **Same setup as your editor:** with `workspaceDir` set, every run starts at the workspace root and loads the same `CLAUDE.md`, skills, project `settings.json` and memory. With no permission mode on the card, the one in your Claude Code `settings.json` applies.
-- **Where it works:** a card with a repository gets its own worktree next to the repo (`../<repo>-cb-<id>`), on branch `cb/<id>-<title>`, created from the base branch. The main branch is never touched. The worktree joins the session through `--add-dir`. A card with no repository works in the workspace (or in `~/.dexm/work/<id>/` when there is no `workspaceDir`).
+- **Where it works:** a card with a repository gets its own worktree next to the repo (`../<repo>-cb-<id>`), on branch `cb/<id>-<title>`, created from the base branch. The main branch is never touched. The worktree joins the session through `--add-dir`. A card with no repository works in the workspace (or in `~/.dexm/work/<id>/` when there is no `workspaceDir`). When its agent makes a `cb/<id>-*` worktree by itself, the Board finds it at the end of the run (and at start, for older cards) and records repository, branch and worktree on the card; only a worktree added during a run of that card counts.
 - **Transcript:** each run is stored in `~/.dexm/transcripts/<id>.jsonl` and shown on the card, with messages, collapsed tool calls and highlighted errors.
 - **No limits by default:** a run goes until the agent finishes, like an interactive session. A card can set its own maximum turns. The pause button in the header ("Pause runner") holds the whole queue.
 - **Session name:** on the first run, Claude gives the task a short name (`card_rename`), which becomes the card title and the Claude Code session name. The original title and description stay on the card.
@@ -264,7 +264,7 @@ Because the queue is serial, the second of two cards approved in a row is update
 
 ### Working on the Board itself
 
-With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms. The copy merges what changed in `publishBranch` since its previous copy into the public branch, so what only the public branch has (another install publishing there) stays; when both changed the same lines it sends nothing and says so on the card.
+With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.
 
 
 ### Branch status and the merge button
@@ -360,7 +360,7 @@ Updating takes the same path as a publication of the Board's own cards: the new 
 
 Changes you made to your own Board stay: when your branch has commits the remote does not, the update merges the two and runs the tests first. A conflict stops the update and names the files.
 
-Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The Board that generates the public copy updates from it too: add the public repository as a remote of its own repository and set the branch to follow (for example `public/main`). Its own copies coming back are not a new version, and the update takes in what came before each of them without conflicting with later changes to the same lines.
+Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The update is off only in the Board that generates the public copy: its `mirrorRepoPath` checkout is another repository whose `origin` is the remote it would update from.
 
 When a check cannot reach the remote (no network, DNS, proxy, credentials), the panel says why and the Board checks again in 15 minutes.
 

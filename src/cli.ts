@@ -16,6 +16,7 @@ import { SlackWatcher } from './service/slack.js';
 import { MailWatcher } from './service/mail.js';
 import { AutomationEngine, automationsOf } from './service/automations.js';
 import { Publisher } from './publish/publisher.js';
+import { adoptMissing } from './project/adopt.js';
 import { ProjectLifecycle } from './project/lifecycle.js';
 import { MergeQueue } from './project/merge-queue.js';
 import { BranchStatusService } from './project/branch-status.js';
@@ -128,6 +129,8 @@ async function start(args: string[]): Promise<void> {
   const app = await buildApp(ctx, { allowAnyHost: !isLoopback });
   await app.listen({ port, host });
   runner.start();
+  // After runner.start(): the runs left by the previous Board are already closed or followed.
+  adoptMissing(ctx);
   publisher.startup();
   selfUpdater.schedule();
   project.start();

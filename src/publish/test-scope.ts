@@ -11,6 +11,7 @@
 
 /** Test files of the vitest `integration` project (card #228); the rest is the `unit` project. */
 export const INTEGRATION_TESTS = [
+  'adopt-worktree',
   'agenda',
   'antigravity',
   'base-branch',

@@ -497,6 +497,7 @@ export class SelfUpdater implements SelfUpdateControl {
         this.last = unrelated
           ? { ...base, unavailable: unrelated, checkError: null, behind: 0, ahead: 0, commits: [], remoteSha: null, untrusted: null }
           : { ...base, checkError: null, ...this.compare(repo as string, src.ref) };
+        if (!unrelated) this.dropResolvedFailure(repo as string);
       }
     } finally {
       if (idle && this.phase === 'checking') this.setPhase('idle', null);
@@ -504,6 +505,20 @@ export class SelfUpdater implements SelfUpdateControl {
     }
     // After the finally: the answer to "Verificar agora" comes back idle, not "checking".
     return this.state();
+  }
+
+  /**
+   * Forgets a failure that no longer holds after a good check (card #196): the version that failed is in the
+   * local branch by another way (the merge by hand that the conflict message asks for), or nothing is left to
+   * bring. One that failed after the branch had moved stays: its version is there, and the install needs a look.
+   */
+  private dropResolvedFailure(repo: string): void {
+    const { failure, remoteSha, behind } = this.state();
+    if (!failure || failure.applied) return;
+    const here = !!failure.sha && git(repo, ['merge-base', '--is-ancestor', failure.sha, this.ctx.config.publishBranch]).ok;
+    if (!here && (behind || !remoteSha)) return;
+    this.ctx.service.setSetting(FAILURE_KEY, null);
+    this.log(`falha de ${failure.at} descartada: ${here ? `${failure.sha.slice(0, 7)} já está na \`${this.ctx.config.publishBranch}\`` : 'não há nada novo a trazer'}`);
   }
 
   /** Commits on each side of the local branch and the remote ref (no network). */
@@ -677,7 +692,7 @@ export class SelfUpdater implements SelfUpdateControl {
     } catch (err) {
       const message = err instanceof UpdateError ? err.message : `Falha interna: ${(err as Error).message}`;
       const full = applied ? `Atenção: a \`${local}\` já tinha avançado quando isto falhou; confira o checkout do Board e o \`dist/\`.\n\n${message}` : message;
-      this.ctx.service.setSetting(FAILURE_KEY, { sha: target ?? this.last.remoteSha ?? '', message: full, at: nowIso() });
+      this.ctx.service.setSetting(FAILURE_KEY, { sha: target ?? this.last.remoteSha ?? '', message: full, at: nowIso(), ...(applied ? { applied } : {}) });
       this.log(`abortada: ${full}`);
       if (tmp && repo) this.publisher.dropTmp(repo, tmp);
       if (held) this.publisher.setHold(false);

@@ -897,8 +897,11 @@ export interface SelfUpdateState {
   phase: SelfUpdatePhase;
   /** What the update is doing now, in words. */
   detail: string | null;
-  /** The last update that failed; nothing was applied. Cleared by a later update that passes. */
-  failure: { sha: string; message: string; at: string } | null;
+  /**
+   * The last update that failed. Cleared by a later update that passes, or by a check that finds its version
+   * already in the local branch (card #196). `applied`: it failed after the branch had moved, so only an update clears it.
+   */
+  failure: { sha: string; message: string; at: string; applied?: boolean } | null;
 }
 
 /** One plan usage window as Claude Code reports it. */

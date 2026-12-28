@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import spawn from 'cross-spawn';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { expandHome, saveConfig, tokenWeightsOf } from '../config.js';
-import { openCommand, resolveOpenTarget } from '../service/open-path.js';
+import { launchDetached, openCommand, resolveOpenTarget, vscodeCommand } from '../service/open-path.js';
 import type { AppContext } from '../context.js';
 import { runDoctor } from '../doctor.js';
 import { transcriptItems } from '../runner/stream.js';
@@ -31,6 +30,15 @@ const num = (v: unknown) => {
   if (!Number.isFinite(n)) throw new RuleError('invalid_id', `Id inválido: ${String(v)}`, 400);
   return n;
 };
+
+/** Opens a program on the user's machine; a failure reaches the screen instead of passing for "opening" (card #195). */
+async function launch(cmd: string, args: string[]): Promise<void> {
+  try {
+    await launchDetached(cmd, args);
+  } catch (err) {
+    throw new RuleError('open_failed', `Não foi possível abrir com "${cmd}": ${(err as Error).message}`, 500);
+  }
+}
 
 export function isPaused(ctx: AppContext): boolean {
   return ctx.runner ? ctx.runner.isPaused() : ctx.service.getSetting('runnerPaused', false);
@@ -253,9 +261,9 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
     const detail = s.getCardDetail(num(req.params.id));
     const dir = detail.card.worktreePath ?? detail.executions.at(-1)?.cwd ?? null;
     if (!dir || !fs.existsSync(dir)) throw new RuleError('no_workdir', 'Este card ainda não tem pasta de trabalho.', 404);
-    const child = spawn('code', [dir], { detached: true, stdio: 'ignore', windowsHide: true });
-    child.on('error', () => undefined);
-    child.unref();
+    const code = vscodeCommand();
+    if (!code) throw new RuleError('open_failed', 'O VS Code não foi encontrado neste computador.', 500);
+    await launch(code, [dir]);
     return { ok: true, dir };
   });
 
@@ -275,9 +283,7 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
     const target = resolveOpenTarget(raw, dirs);
     if (!target) throw new RuleError('path_not_found', `Caminho não encontrado: ${raw}`, 404);
     const { cmd, args } = openCommand(target);
-    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
-    child.on('error', () => undefined);
-    child.unref();
+    await launch(cmd, args);
     return { ok: true, path: target.path, kind: target.kind };
   });
 

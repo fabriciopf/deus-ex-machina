@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { candidates, openCommand, resolveOpenTarget, splitPosition } from '../src/service/open-path.js';
+import { candidates, launchDetached, openCommand, resolveOpenTarget, splitPosition, vscodeCommand } from '../src/service/open-path.js';
 
 // Card #309: a local path in a card text opens through the server.
 
@@ -58,5 +58,21 @@ describe('open a local path', () => {
     expect(openCommand({ path: 'C:\\a', kind: 'dir' }, 'win32')).toEqual({ cmd: 'explorer.exe', args: ['C:\\a'] });
     expect(openCommand({ path: '/a', kind: 'dir' }, 'darwin').cmd).toBe('open');
     expect(openCommand({ path: '/a', kind: 'dir' }, 'linux').cmd).toBe('xdg-open');
+  });
+
+  it('finds VS Code on a Mac that has the app but not the "code" command (card #195)', () => {
+    const inApp = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
+    const env = { PATH: '/opt/homebrew/bin:/usr/bin' };
+    expect(vscodeCommand('darwin', env, (f) => f === inApp)).toBe(inApp);
+    expect(vscodeCommand('darwin', env, (f) => f === inApp || f === '/opt/homebrew/bin/code')).toBe('code');
+    expect(vscodeCommand('darwin', env, () => false)).toBeNull();
+    expect(vscodeCommand('linux', env, () => false)).toBe('code');
+    expect(openCommand({ path: '/a/b.md', kind: 'file', line: 3 }, 'darwin', inApp)).toEqual({ cmd: inApp, args: ['--goto', '/a/b.md:3'] });
+    expect(openCommand({ path: '/a/b.md', kind: 'file', line: 3 }, 'darwin', null)).toEqual({ cmd: 'open', args: ['-t', '/a/b.md'] });
+  });
+
+  it('says when the program cannot start, instead of staying silent (card #195)', async () => {
+    await expect(launchDetached('dexm-no-such-program', [])).rejects.toThrow(/ENOENT/);
+    await expect(launchDetached(process.execPath, ['--version'])).resolves.toBeUndefined();
   });
 });

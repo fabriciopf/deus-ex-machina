@@ -519,6 +519,30 @@ describe('applying the update (D89)', () => {
     expect(updater.state().failure).toBeNull();
   });
 
+  // Card #196: the red box stayed in the settings after the merge by hand that its own message asks for.
+  it('a check clears the failure once its version was merged by hand, even with a newer one to come', async () => {
+    localCommit({ 'src/ui/App.tsx': 'export const title = "local";\n' });
+    push({ 'src/ui/App.tsx': 'export const title = "remoto";\n' });
+    await applyNow();
+    expect((await updater.check()).failure?.message).toMatch(/à mão/);
+    git(board, 'merge', '-q', '-s', 'ours', '--no-ff', '-m', 'merge: à mão', 'origin/main');
+    push({ 'README.md': 'docs\n' });
+    const s = await updater.check();
+    expect(s.behind).toBe(1);
+    expect(s.failure).toBeNull();
+  });
+
+  it('a check keeps a failure that happened after the branch had moved', async () => {
+    restart.mockImplementation(() => {
+      throw new Error('sem relaunch');
+    });
+    push({ 'src/server.ts': 'export const port = 4318;\n' });
+    await applyNow();
+    const s = await updater.check();
+    expect(s.behind).toBe(0);
+    expect(s.failure?.message).toMatch(/já tinha avançado/);
+  });
+
   it('refuses a second update while one is under way, and when the install cannot update', async () => {
     push({ 'src/ui/App.tsx': 'export const title = "v2";\n' });
     updater.begin();

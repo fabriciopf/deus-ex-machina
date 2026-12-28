@@ -358,7 +358,7 @@ A Board installed with `git clone` keeps itself up to date: every new commit on 
 
 Updating takes the same path as a publication of the Board's own cards: the new version is merged and built in a throwaway worktree, `npm install` runs when the lockfile changed, the database is backed up, and the server restarts only when its code changed. Runs in progress keep going through the restart. If anything fails, nothing changes and the strip turns red with the reason.
 
-Changes you made to your own Board stay: when your branch has commits the remote does not, the update merges the two and runs the tests first. A conflict stops the update and names the files.
+Changes you made to your own Board stay: when your branch has commits the remote does not, the update merges the two and runs the tests first. A conflict stops the update and names the files. Once you merge that version by hand, the next check clears the error.
 
 Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The Board that generates the public copy updates from it too: add the public repository as a remote of its own repository and set the branch to follow (for example `public/main`). Its own copies coming back are not a new version, and the update takes in what came before each of them without conflicting with later changes to the same lines.
 

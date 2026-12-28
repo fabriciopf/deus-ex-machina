@@ -264,7 +264,7 @@ Because the queue is serial, the second of two cards approved in a row is update
 
 ### Working on the Board itself
 
-With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms.
+With `autoPublish` on, a card whose branch lives in the Board's own repository is merged into `publishBranch`, tested, built and hot-restarted when it reaches "In review"; a strip at the foot of the window says which cards are being published and the step. This is meant for developing the Board with the Board; it is off by default. The maintainer's Board also copies each approved card to the public repository as a draft pull request (`mirrorRepoPath` and the other `mirror*` settings), after a scan for secrets and blocked terms. The copy merges what changed in `publishBranch` since its previous copy into the public branch, so what only the public branch has (another install publishing there) stays; when both changed the same lines it sends nothing and says so on the card.
 
 
 ### Branch status and the merge button
@@ -360,7 +360,7 @@ Updating takes the same path as a publication of the Board's own cards: the new 
 
 Changes you made to your own Board stay: when your branch has commits the remote does not, the update merges the two and runs the tests first. A conflict stops the update and names the files.
 
-Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The update is off only in the Board that generates the public copy: its `mirrorRepoPath` checkout is another repository whose `origin` is the remote it would update from.
+Settings › Workspace and Git has the mode, the branch to follow and a **Check now** button. The Board that generates the public copy updates from it too: add the public repository as a remote of its own repository and set the branch to follow (for example `public/main`). Its own copies coming back are not a new version, and the update takes in what came before each of them without conflicting with later changes to the same lines.
 
 When a check cannot reach the remote (no network, DNS, proxy, credentials), the panel says why and the Board checks again in 15 minutes.
 

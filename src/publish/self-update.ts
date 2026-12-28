@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { boardHome } from '../config.js';
 import type { AppContext, SelfUpdateControl } from '../context.js';
 import { nowIso } from '../db/index.js';
 import { RuleError } from '../service/rules.js';
 import type { SelfUpdateCommit, SelfUpdatePhase, SelfUpdateState } from '../shared/domain.js';
-import { authorList, expandHome } from '../config.js';
-import { canonicalDir, git, linkDir, repoRoot, runCommand, samePath, syncDir, type CmdResult } from './git.js';
+import { authorList } from '../config.js';
+import { canonicalDir, git, linkDir, runCommand, syncDir, type CmdResult } from './git.js';
+import { splitList } from './mirror.js';
+import { escapeRegex, MERGED_LINE, mergeTrees, ownCopies } from './copies.js';
 import { DEFAULT_COMMANDS, isScreenOnly, type Publisher, type PublishCommands } from './publisher.js';
 import { isBoardEnvKey } from '../shared/brand.js';
 import { countTestFiles, failedTestFiles, progressDetail, testProgress } from './test-progress.js';
@@ -31,6 +32,12 @@ import { countTestFiles, failedTestFiles, progressDetail, testProgress } from '.
  * (card #225): every new commit, merges included, needs a good signature from a trusted key (%G? = G:
  * a key in gpg.ssh.allowedSignersFile, or a gpg key with full trust) or an author in selfUpdateAuthors. One
  * commit that fails turns that version into a 'notify' one: the strip waits for "Atualizar".
+ *
+ * The Board that generates the public copy (D66) also updates from it (card #721, D151). The mirror's
+ * copies of this very branch come back in every fetch: they are not a new version, so they are not
+ * counted. Its branch shares no commit with the remote until it is linked once to its latest copy there;
+ * until then the check says how, instead of failing in the merge. Applying records those copies as merged
+ * without taking their tree, after what came before them on the remote (card #722, `mergeSnapshots`).
  */
 
 const PACKAGE_FILES = ['package.json', 'package-lock.json'];
@@ -81,33 +88,6 @@ function fallbackMergeTree(repo: string, p0: string, p1: string): string | null 
   return mergeTrees(repo, base.out, p0, p1).tree;
 }
 
-/**
- * 3-way merge of three commits (or trees) in a throwaway index, with the base chosen by the caller.
- * Returns the merged tree, or the files that conflict.
- */
-function mergeTrees(repo: string, base: string, ours: string, theirs: string): { tree: string | null; conflicts: string[] } {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-merge-tree-'));
-  try {
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index'), GIT_WORK_TREE: tmp };
-    if (!git(repo, ['read-tree', '-i', '-m', base, ours, theirs], env).ok) return { tree: null, conflicts: [] };
-    const unmerged = git(repo, ['ls-files', '--unmerged'], env);
-    if (!unmerged.ok) return { tree: null, conflicts: [] };
-    if (unmerged.out && !git(repo, ['merge-index', '-q', 'git-merge-one-file', '-a'], env).ok) {
-      const names = new Set(
-        git(repo, ['ls-files', '--unmerged'], env)
-          .out.split('\n')
-          .map((l) => l.split('\t')[1])
-          .filter(Boolean),
-      );
-      return { tree: null, conflicts: [...names] };
-    }
-    const written = git(repo, ['write-tree'], env);
-    return { tree: written.ok ? written.out : null, conflicts: [] };
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-}
-
 function isCleanMerge(repo: string, parents: string[], sha: string): boolean {
   if (parents.length !== 2) return false;
   const tree = git(repo, ['rev-parse', `${sha}^{tree}`]);
@@ -129,11 +109,19 @@ export function untrustedReason(repo: string, range: string, authors: string[]):
   // ("BUG: gpg-interface"). Count that commit as unsigned: its author or a clean merge can still vouch for it.
   if (!log.ok) log = git(repo, ['log', '--format=%H%x1fN%x1f%ae%x1f%s%x1f%P', range]);
   if (!log.ok) return `não consegui conferir as assinaturas de ${range}: ${log.out}`;
-  const bad = log.out
+  // git() keeps stderr too, and a git that reads the SSH signature but has no allowed signers file
+  // succeeds with "error: gpg.ssh.allowedSignersFile needs to be configured…" there (git 2.54 on
+  // Windows, card #721). Only the commit lines count; the commit itself comes with %G? = N.
+  const records = log.out
     .split('\n')
-    .filter(Boolean)
-    .map((line) => line.split('\x1f'))
-    .filter(([sha, sig, email, , parents]) => !GOOD_SIGNATURE.includes(sig) && !authors.includes((email ?? '').toLowerCase()) && !isCleanMerge(repo, (parents ?? '').split(' ').filter(Boolean), sha));
+    .filter((line) => /^[0-9a-f]{40,64}\x1f/.test(line))
+    .map((line) => line.split('\x1f'));
+  // The range is never empty here (compare() returns before when nothing is new): no commit line means
+  // output it could not read, and the update waits for the user.
+  if (!records.length) return `não consegui conferir as assinaturas de ${range}: ${log.out}`;
+  const bad = records.filter(
+    ([sha, sig, email, , parents]) => !GOOD_SIGNATURE.includes(sig) && !authors.includes((email ?? '').toLowerCase()) && !isCleanMerge(repo, (parents ?? '').split(' ').filter(Boolean), sha),
+  );
   if (!bad.length) return null;
   const [sha, , email, subject] = bad[0];
   const more = bad.length > 1 ? ` e mais ${bad.length - 1} commit(s)` : '';
@@ -200,36 +188,70 @@ function gitAsync(cwd: string, args: string[], timeoutMs: number): Promise<CmdRe
 }
 
 /**
- * Commits the mirror makes (D66): the whole tree of the source Board in one commit, with this line in
- * the message, which names the source Board's branch. A plain merge of one over an install that has
- * features the source Board lacks deletes them, with no conflict (card #128).
+ * Commits the mirror makes (D66), with this line in the message, which names the source Board's branch.
+ * Until card #722 each one was the whole tree of the source Board: a plain merge of one over an install
+ * that has features the source Board lacks deletes them, with no conflict (card #128). Since then the
+ * mirror merges the Board's changes in 3 ways and says so in another line (`MERGED_LINE`).
  */
 const SNAPSHOT_GREP = "^Synced from the Board's [^ ]+ \\([0-9a-f]{7,40}\\)\\.$";
 
 /**
- * Brings the mirror snapshots of `range` into the checked-out HEAD of `cwd`, oldest first, merging each
- * against the earlier snapshot of the same source Board instead of against the merge base. Only what the source Board changed
- * between the two copies enters; what exists only here stays. A snapshot with no earlier one in HEAD
- * is left to the plain merge. Returns the files in conflict, or null.
+ * Brings the mirror snapshots of `range` into the checked-out HEAD of `cwd`, in one pass from the oldest:
+ * - a copy of this very install (`own`, from `ownCopies`, card #722): what came before it on the remote
+ *   (its parents) enters by the plain merge first, and the copy is then recorded as merged with the tree
+ *   HEAD already has. It brings nothing new: this branch has its source commit and everything after. Merged
+ *   against the earlier copy, it would conflict with any later card that changed the same lines; skipped,
+ *   a copy that removed what came from the other machine would remove it here too;
+ * - a copy of another Board merged in 3 ways (`MERGED_LINE`): its diff over its parent is what that Board
+ *   brought, and that is what the plain merge takes, so it is left to it;
+ * - a whole-tree copy of another Board (card #128): merged against the earlier copy of the same source
+ *   Board instead of against the merge base. Only what the source Board changed between the two copies
+ *   enters; what exists only here stays. With no earlier one in HEAD it is left to the plain merge.
+ * Returns the files in conflict, or null.
  */
-export function mergeSnapshots(cwd: string, range: string): { conflicts: string[]; message?: string } | null {
+export function mergeSnapshots(cwd: string, range: string, own: ReadonlySet<string> = new Set()): { conflicts: string[]; message?: string } | null {
   const snaps = git(cwd, ['log', '--reverse', '--topo-order', '-E', `--grep=${SNAPSHOT_GREP}`, '--format=%H', range]);
   if (!snaps.ok) return null;
+  const record = (sha: string, tree: string, message: string): { conflicts: string[]; message?: string } | null => {
+    const commit = git(cwd, ['commit-tree', tree, '-p', 'HEAD', '-p', sha, '-m', message]);
+    if (!commit.ok) return { conflicts: [], message: `não consegui gravar o merge da cópia ${sha.slice(0, 7)}: ${commit.out}` };
+    const reset = git(cwd, ['reset', '--hard', '--quiet', commit.out]);
+    if (!reset.ok) return { conflicts: [], message: `não consegui aplicar o merge da cópia ${sha.slice(0, 7)}: ${reset.out}` };
+    return null;
+  };
   for (const sha of snaps.out.split('\n').filter(Boolean)) {
     if (git(cwd, ['merge-base', '--is-ancestor', sha, 'HEAD']).ok) continue;
+    const short = sha.slice(0, 7);
+    if (own.has(sha)) {
+      const parents = git(cwd, ['rev-list', '--parents', '-n', '1', sha]).out.split(' ').slice(1).filter(Boolean);
+      for (const parent of parents) {
+        if (git(cwd, ['merge-base', '--is-ancestor', parent, 'HEAD']).ok) continue;
+        const m = git(cwd, ['merge', '--no-ff', '-m', `merge: o que veio antes da cópia ${short} deste Board`, parent]);
+        if (!m.ok) {
+          const conflicts = git(cwd, ['diff', '--name-only', '--diff-filter=U']).out.split('\n').filter(Boolean);
+          git(cwd, ['merge', '--abort']);
+          return { conflicts, message: `não consegui juntar o que veio antes da cópia ${short} deste Board: ${m.out}` };
+        }
+      }
+      const tree = git(cwd, ['rev-parse', 'HEAD^{tree}']);
+      if (!tree.ok) return { conflicts: [], message: `não consegui ler a árvore antes de gravar a cópia ${short}: ${tree.out}` };
+      const failed = record(sha, tree.out, `merge: cópia ${short} deste Board, que esta branch já tem`);
+      if (failed) return failed;
+      continue;
+    }
+    const body = git(cwd, ['log', '-1', '--format=%B', sha]).out;
+    if (MERGED_LINE.test(body)) continue;
     // The copies of one source Board (its branch is in the message) follow each other; another source's copy is not a base.
-    const source = /^Synced from the Board's (\S+) \(/m.exec(git(cwd, ['log', '-1', '--format=%B', sha]).out)?.[1];
+    const source = /^Synced from the Board's (\S+) \(/m.exec(body)?.[1];
     if (!source) continue;
-    const prev = git(cwd, ['log', '-1', '-E', `--grep=^Synced from the Board's ${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(`, '--format=%H', `${sha}^`]);
+    const prev = git(cwd, ['log', '-1', '-E', `--grep=^Synced from the Board's ${escapeRegex(source)} \\(`, '--format=%H', `${sha}^`]);
     if (!prev.ok || !prev.out) continue;
     // The base only helps if this install has what the earlier copy brought.
     if (!git(cwd, ['merge-base', '--is-ancestor', prev.out, 'HEAD']).ok) continue;
     const merged = mergeTrees(cwd, prev.out, 'HEAD', sha);
-    if (!merged.tree) return { conflicts: merged.conflicts, message: `não consegui juntar a cópia ${sha.slice(0, 7)} do Board de origem.` };
-    const commit = git(cwd, ['commit-tree', merged.tree, '-p', 'HEAD', '-p', sha, '-m', `merge: cópia ${sha.slice(0, 7)} do Board de origem, contra a cópia anterior (${prev.out.slice(0, 7)})`]);
-    if (!commit.ok) return { conflicts: [], message: `não consegui gravar o merge da cópia ${sha.slice(0, 7)}: ${commit.out}` };
-    const reset = git(cwd, ['reset', '--hard', '--quiet', commit.out]);
-    if (!reset.ok) return { conflicts: [], message: `não consegui aplicar o merge da cópia ${sha.slice(0, 7)}: ${reset.out}` };
+    if (!merged.tree) return { conflicts: merged.conflicts, message: `não consegui juntar a cópia ${short} do Board de origem.` };
+    const failed = record(sha, merged.tree, `merge: cópia ${short} do Board de origem, contra a cópia anterior (${prev.out.slice(0, 7)})`);
+    if (failed) return failed;
   }
   return null;
 }
@@ -383,21 +405,25 @@ export class SelfUpdater implements SelfUpdateControl {
 
   // ---------- where the versions come from ----------
 
+  /** Paths the mirror leaves out of its copies (D66). */
+  private mirrorExclude(): string[] {
+    return splitList(this.ctx.config.mirrorExclude);
+  }
+
   /**
-   * True when this Board is the one that generates the public copy (D66): its mirror checkout is
-   * another repository whose origin is the very remote it would update from. A filled-in
-   * `mirrorRepoPath` alone proves nothing (card #183 review): a config copied from the source
-   * machine, a folder that does not exist here, or the Board's own clone.
+   * Why the local branch cannot take `ref` yet, or null. A branch and a remote with no commit in common
+   * is the Board that generates the public copy (D66) before its first update (card #721): its commits
+   * never went to the remote, only copies of them did. A merge then has no base and git refuses it, so
+   * the check says how to link the two once.
    */
-  private isMirrorSource(repo: string, remoteUrl: string): boolean {
-    const configured = this.ctx.config.mirrorRepoPath;
-    if (!configured || !remoteUrl) return false;
-    const mirror = repoRoot(path.resolve(expandHome(configured)));
-    if (!mirror || samePath(mirror, repo)) return false;
-    const common = (dir: string) => git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out;
-    if (samePath(common(mirror), common(repo))) return false;
-    const mirrorOrigin = git(mirror, ['config', '--get', 'remote.origin.url']).out;
-    return !!mirrorOrigin && normalizeRemoteUrl(mirrorOrigin) === normalizeRemoteUrl(remoteUrl);
+  private unrelatedReason(repo: string, ref: string): string | null {
+    const local = this.ctx.config.publishBranch;
+    if (git(repo, ['merge-base', local, ref]).ok) return null;
+    const [copy] = ownCopies(repo, ref, local, this.mirrorExclude());
+    const how = copy
+      ? ` A cópia mais nova dela em \`${ref}\` é \`${copy.slice(0, 7)}\`: rode uma vez \`git merge -s ours --no-ff --allow-unrelated-histories ${copy.slice(0, 7)}\` na \`${local}\` do Board, que liga as duas sem mudar nenhum arquivo, e verifique de novo.`
+      : ` Não achei em \`${ref}\` nenhuma cópia desta \`${local}\` feita pelo espelho (D66) que sirva para ligar as duas.`;
+    return `A \`${local}\` deste Board e \`${ref}\` não têm nenhum commit em comum, então não há base para juntar as duas. É o caso do Board que gera a cópia pública antes da primeira atualização.${how}`;
   }
 
   private source(repo: string): Source | null {
@@ -447,11 +473,8 @@ export class SelfUpdater implements SelfUpdateControl {
     if (!repo) return unavailableState('Não achei o repositório git de onde o Board roda.');
     const src = this.source(repo);
     if (!src) {
-      return unavailableState('O repositório do Board não tem remoto de onde buscar versões. Instale por `git clone` do repositório público para receber as atualizações.');
-    }
-    if (this.isMirrorSource(repo, git(repo, ['config', '--get', `remote.${src.remote}.url`]).out)) {
       return unavailableState(
-        'Este Board gera a cópia pública (D66): o origin da pasta em "Repositório público do Board" é o mesmo remoto de onde ele buscaria versões, então ele envia as mudanças para lá e não recebe de lá.',
+        'O repositório do Board não tem remoto de onde buscar versões. Instale por `git clone` do repositório público para receber as atualizações. Num Board que já tem repositório próprio (o que gera a cópia pública), adicione o repositório público como remoto e diga a branch em "Branch das versões novas", como `public/main`.',
       );
     }
     const idle = this.phase === 'idle';
@@ -470,7 +493,10 @@ export class SelfUpdater implements SelfUpdateControl {
         this.log(`fetch falhou: ${fetched.out}`);
         this.scheduleRecheck();
       } else {
-        this.last = { ...base, checkError: null, ...this.compare(repo as string, src.ref) };
+        const unrelated = this.unrelatedReason(repo as string, src.ref);
+        this.last = unrelated
+          ? { ...base, unavailable: unrelated, checkError: null, behind: 0, ahead: 0, commits: [], remoteSha: null, untrusted: null }
+          : { ...base, checkError: null, ...this.compare(repo as string, src.ref) };
       }
     } finally {
       if (idle && this.phase === 'checking') this.setPhase('idle', null);
@@ -486,9 +512,14 @@ export class SelfUpdater implements SelfUpdateControl {
     const remoteSha = git(repo, ['rev-parse', '--verify', '--quiet', ref]);
     if (!remoteSha.ok) return { behind: 0, ahead: 0, commits: [], remoteSha: null, untrusted: null };
     const count = (range: string) => Number(git(repo, ['rev-list', '--count', range]).out) || 0;
-    const behind = count(`${local}..${ref}`);
+    const range = `${local}..${ref}`;
     const ahead = count(`${ref}..${local}`);
-    const log = git(repo, ['log', '--no-merges', `-${MAX_COMMITS}`, '--format=%H%x1f%s%x1f%cI', `${local}..${ref}`]);
+    let behind = count(range);
+    // The mirror's copies of this branch (card #721): what they bring is here already.
+    const own = new Set(behind ? ownCopies(repo, range, local, this.mirrorExclude()) : []);
+    if (own.size && !git(repo, ['rev-list', '--no-merges', range]).out.split('\n').some((sha) => sha && !own.has(sha))) behind = 0;
+    if (!behind) return { behind: 0, ahead, commits: [], remoteSha: remoteSha.out, untrusted: null };
+    const log = git(repo, ['log', '--no-merges', `-${MAX_COMMITS + own.size}`, '--format=%H%x1f%s%x1f%cI', range]);
     const commits: SelfUpdateCommit[] = log.ok
       ? log.out
           .split('\n')
@@ -497,9 +528,11 @@ export class SelfUpdater implements SelfUpdateControl {
             const [sha, subject, date] = line.split('\x1f');
             return { sha, subject, date };
           })
+          .filter((c) => !own.has(c.sha))
+          .slice(0, MAX_COMMITS)
       : [];
     // Only 'auto' needs it, and %G? runs gpg or ssh-keygen once per commit.
-    const untrusted = behind && this.ctx.config.selfUpdate === 'auto' ? untrustedReason(repo, `${local}..${ref}`, authorList(this.ctx.config.selfUpdateAuthors)) : null;
+    const untrusted = this.ctx.config.selfUpdate === 'auto' ? untrustedReason(repo, range, authorList(this.ctx.config.selfUpdateAuthors)) : null;
     return { behind, ahead, commits, remoteSha: remoteSha.out, untrusted };
   }
 
@@ -572,7 +605,8 @@ export class SelfUpdater implements SelfUpdateControl {
 
       this.setPhase('preparing', merging ? `Juntando \`${fresh.source}\` com as ${fresh.ahead} mudança(s) feitas aqui` : `Trazendo ${fresh.behind} mudança(s) de \`${fresh.source}\``);
       if (merging) {
-        const snap = mergeSnapshots(tmp, `${local}..${target}`);
+        // This install's own copies (card #722): recognized in the merge worktree, where `local` still names the branch.
+        const snap = mergeSnapshots(tmp, `${local}..${target}`, new Set(ownCopies(tmp, `${local}..${target}`, local, this.mirrorExclude())));
         if (snap) {
           throw new UpdateError(
             snap.conflicts.length

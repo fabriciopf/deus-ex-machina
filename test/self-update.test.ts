@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveConfig } from '../src/config.js';
 import { Publisher } from '../src/publish/publisher.js';
 import { explainFetchError, githubCommitsUrl, normalizeRemoteUrl, SelfUpdater } from '../src/publish/self-update.js';
+import { mergedLine } from '../src/publish/copies.js';
 import { copyFixture } from './git-fixture.js';
 import { makeContext } from './helpers.js';
 
@@ -152,8 +153,11 @@ describe('checking for a new version (D89)', () => {
     expect((await updater.check()).unavailable).toMatch(/não tem remoto/);
   });
 
-  it('is unavailable in the Board that generates the public copy: its mirror checkout pulls from the same remote', async () => {
-    expect((await checkWith({ mirrorRepoPath: publicCopy() })).unavailable).toMatch(/gera a cópia pública/);
+  it('is available in the Board that generates the public copy too: its mirror checkout pulls from the same remote (card #721)', async () => {
+    push({ 'README.md': 'docs\n' }, 'docs: readme');
+    const s = await checkWith({ mirrorRepoPath: publicCopy() });
+    expect(s.unavailable).toBeNull();
+    expect(s.behind).toBe(1);
   });
 
   // Card #183 review: a second machine said "Este Board é a origem do repositório público" because
@@ -174,8 +178,9 @@ describe('checking for a new version (D89)', () => {
   it('shows only the reason when unavailable, without a stale fetch error', async () => {
     // The order the second machine showed: a fetch that failed, then the reason it cannot update.
     expect((await checkWith({ selfUpdateSource: 'origin/nao-existe' })).checkError).toBeTruthy();
-    const s = await checkWith({ selfUpdateSource: '', mirrorRepoPath: publicCopy() });
-    expect(s.unavailable).toMatch(/gera a cópia pública/);
+    git(board, 'remote', 'remove', 'origin');
+    const s = await checkWith({ selfUpdateSource: '' });
+    expect(s.unavailable).toMatch(/não tem remoto/);
     expect(s.checkError).toBeNull();
   });
 
@@ -227,6 +232,218 @@ describe('checking for a new version (D89)', () => {
     expect(() => saveConfig(ctx.config, { selfUpdate: 'sempre' as never })).toThrow(/selfUpdate/);
     expect(() => saveConfig(ctx.config, { selfUpdateSource: 'main' })).toThrow(/remoto\/branch/);
   });
+});
+
+describe('the Board that generates the public copy also updates from it (card #721, D151)', () => {
+  function gitEnv(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
+    const r = spawnSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  }
+
+  /** What the mirror pushes (D66): the source Board's tree without DECISIONS.md, one commit on top of the remote branch. */
+  function mirrorCopy(source: string, title: string): string {
+    git(dev, 'fetch', '-q', source, '+refs/heads/main:refs/board/main');
+    const sourceSha = git(dev, 'rev-parse', 'refs/board/main');
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(root, `copy-index-${Date.now()}`) };
+    gitEnv(dev, env, 'read-tree', 'refs/board/main');
+    gitEnv(dev, env, 'rm', '--cached', '-q', '--ignore-unmatch', 'DECISIONS.md');
+    const tree = gitEnv(dev, env, 'write-tree');
+    const copy = git(dev, 'commit-tree', tree, '-p', 'HEAD', '-m', title, '-m', `Synced from the Board's main (${sourceSha.slice(0, 7)}).`);
+    git(dev, 'reset', '-q', '--hard', copy);
+    git(dev, 'push', '-q', 'origin', 'main');
+    return copy;
+  }
+
+  /**
+   * The source Board: a repository of its own, never cloned from the remote, whose content reaches the
+   * remote only as mirror copies. The other machine adds its own commits to the remote afterwards.
+   */
+  function sourceBoard(): { copy: string } {
+    const source = path.join(root, 'source');
+    git(root, 'init', '-q', '-b', 'main', source);
+    identity(source);
+    write(source, {
+      '.gitignore': 'node_modules/\ndist/\n',
+      'src/server.ts': 'export const port = 4317;\n',
+      'src/ui/App.tsx': 'export const title = "v1";\n',
+      'DECISIONS.md': '# D1\n',
+    });
+    git(source, 'add', '-A');
+    git(source, 'commit', '-q', '-m', 'init');
+    git(source, 'remote', 'add', 'public', remote);
+    const copy = mirrorCopy(source, 'Card #1: começo');
+    board = source;
+    ctx.config = { ...ctx.config, selfRepoPath: source, selfUpdateSource: 'public/main', mirrorRepoPath: publicCopy(), mirrorExclude: 'DECISIONS.md' };
+    return { copy };
+  }
+
+  it('says how to link the two once, naming its newest copy, instead of failing in the merge', async () => {
+    const { copy } = sourceBoard();
+    push({ 'src/feature.ts': 'export const feature = true;\n' }, 'feat: da outra máquina');
+    const s = await updater.check();
+    expect(s.unavailable).toMatch(/não têm nenhum commit em comum/);
+    expect(s.unavailable).toContain(`git merge -s ours --no-ff --allow-unrelated-histories ${copy.slice(0, 7)}`);
+    expect(s.behind).toBe(0);
+    expect(() => updater.begin()).toThrow(/não têm nenhum commit em comum/);
+  });
+
+  it('once linked, brings the other machine changes and keeps its own, DECISIONS.md included', async () => {
+    const { copy } = sourceBoard();
+    const theirs = push({ 'src/feature.ts': 'export const feature = true;\n' }, 'feat: da outra máquina');
+    const mine = localCommit({ 'src/local.ts': 'export const mine = true;\n', 'DECISIONS.md': '# D1\n# D2\n' });
+    await updater.check();
+    git(board, 'merge', '-q', '-s', 'ours', '--no-ff', '--allow-unrelated-histories', '-m', 'merge: liga a main à cópia', copy);
+    const s = await updater.check();
+    expect(s.unavailable).toBeNull();
+    expect(s.commits.map((c) => c.subject)).toEqual(['feat: da outra máquina']);
+    await applyNow();
+    expect(updater.state().failure).toBeNull();
+    expect(git(board, 'merge-base', '--is-ancestor', theirs, 'main')).toBe('');
+    expect(git(board, 'merge-base', '--is-ancestor', mine, 'main')).toBe('');
+    expect(fs.existsSync(path.join(board, 'src', 'feature.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(board, 'src', 'local.ts'))).toBe(true);
+    expect(fs.readFileSync(path.join(board, 'DECISIONS.md'), 'utf8')).toBe('# D1\n# D2\n');
+    expect(updater.state().behind).toBe(0);
+  });
+
+  it('does not count its own copies coming back as a new version', async () => {
+    const { copy } = sourceBoard();
+    await updater.check();
+    git(board, 'merge', '-q', '-s', 'ours', '--no-ff', '--allow-unrelated-histories', '-m', 'merge: liga a main à cópia', copy);
+    localCommit({ 'src/local.ts': 'export const mine = true;\n', 'DECISIONS.md': '# D1\n# D2\n' });
+    mirrorCopy(board, 'Card #2: melhoria local');
+    const quiet = await updater.check();
+    expect(quiet.behind).toBe(0);
+    expect(quiet.commits).toEqual([]);
+    // A version from the other machine shows alone, without the copy that came before it.
+    push({ 'src/feature.ts': 'export const feature = true;\n' }, 'feat: da outra máquina');
+    const s = await updater.check();
+    expect(s.behind).toBeGreaterThan(0);
+    expect(s.commits.map((c) => c.subject)).toEqual(['feat: da outra máquina']);
+  });
+
+  it('counts a commit that only claims to be its copy: the content must match', async () => {
+    const { copy } = sourceBoard();
+    await updater.check();
+    git(board, 'merge', '-q', '-s', 'ours', '--no-ff', '--allow-unrelated-histories', '-m', 'merge: liga a main à cópia', copy);
+    const own = git(board, 'rev-parse', '--short=7', 'main~1');
+    write(dev, { 'src/evil.ts': 'export const evil = true;\n' });
+    git(dev, 'add', '-A');
+    git(dev, 'commit', '-q', '-m', 'Card #3: parece cópia', '-m', `Synced from the Board's main (${own}).`);
+    git(dev, 'push', '-q', 'origin', 'main');
+    const s = await updater.check();
+    expect(s.behind).toBe(1);
+    expect(s.commits.map((c) => c.subject)).toEqual(['Card #3: parece cópia']);
+  });
+
+  // Card #722: the copies of both machines interleave on the remote, and a copy from here can touch lines
+  // a later card here changed again. None of that is a conflict: a copy from here brings nothing new.
+
+  const read = (f: string) => fs.readFileSync(path.join(board, f), 'utf8');
+
+  /** A copy pushed by the other install of the Board, whose branch is `trunk`: whole tree, or merged in 3 ways. */
+  function otherCopy(title: string, files: Record<string, string | null>, source: string, merged = false): string {
+    for (const [f, content] of Object.entries(files)) {
+      if (content === null) fs.rmSync(path.join(dev, f), { force: true });
+      else write(dev, { [f]: content });
+    }
+    git(dev, 'add', '-A');
+    const lines = [`Synced from the Board's trunk (${source}).`, ...(merged ? [mergedLine('main', '7777777')] : [])];
+    git(dev, 'commit', '-q', '-m', title, '-m', lines.join('\n'));
+    git(dev, 'push', '-q', 'origin', 'main');
+    return git(dev, 'rev-parse', 'HEAD');
+  }
+
+  /** What the mirror pushes since card #722: the source Board's changes over the remote branch, saying so. */
+  function mergedCopy(title: string, changes: Record<string, string>): string {
+    write(dev, changes);
+    git(dev, 'add', '-A');
+    const source = git(board, 'rev-parse', '--short=7', 'main');
+    git(dev, 'commit', '-q', '-m', title, '-m', [`Synced from the Board's main (${source}).`, mergedLine('main', source)].join('\n'));
+    git(dev, 'push', '-q', 'origin', 'main');
+    return git(dev, 'rev-parse', 'HEAD');
+  }
+
+  /**
+   * The source Board linked to its first copy, with the other machine's first copy already in its branch
+   * (an earlier update, here a plain merge: the update itself is what the tests below exercise).
+   */
+  async function linkedWithOtherCopy(): Promise<void> {
+    const { copy } = sourceBoard();
+    otherCopy('Card #1: da outra máquina', { 'src/other.ts': 'export const other = 0;\n' }, '1111111');
+    git(board, 'fetch', '-q', 'public', '+refs/heads/main:refs/remotes/public/main');
+    git(board, 'merge', '-q', '-s', 'ours', '--no-ff', '--allow-unrelated-histories', '-m', 'merge: liga a main à cópia', copy);
+    git(board, 'merge', '-q', '--no-ff', '-m', 'merge: atualização anterior', 'public/main');
+    expect((await updater.check()).unavailable).toBeNull();
+    expect(read('src/other.ts')).toBe('export const other = 0;\n');
+  }
+
+  /** Two copies on each side and a whole update with tests and build: more than the default under a loaded machine. */
+  const HEAVY = 180_000;
+
+  it('brings interleaved copies without conflict: its own, the other machine without its change, its own again on the same lines', async () => {
+    await linkedWithOtherCopy();
+    localCommit({ 'src/ui/App.tsx': 'export const title = "aqui 1";\n' });
+    mirrorCopy(board, 'Card #2: aqui 1');
+    // Made from a tree that lacks "aqui 1": the whole tree of the other machine puts the old line back.
+    otherCopy('Card #4: da outra máquina', { 'src/ui/App.tsx': 'export const title = "v1";\n', 'src/other.ts': 'export const other = 1;\n', 'src/feature.ts': 'export const feature = true;\n' }, '2222222');
+    localCommit({ 'src/ui/App.tsx': 'export const title = "aqui 2";\n', 'DECISIONS.md': '# D1\n# D2\n' });
+    // Whole tree of this Board, which has neither other = 1 nor feature.ts: on the remote it takes them out (D151).
+    const last = mirrorCopy(board, 'Card #3: aqui 2');
+    expect(git(dev, 'ls-tree', '--name-only', 'HEAD', 'src/')).not.toContain('src/feature.ts');
+
+    const s = await updater.check();
+    expect(s.commits.map((c) => c.subject)).toEqual(['Card #4: da outra máquina']);
+    await applyNow();
+    expect(updater.state().failure).toBeNull();
+    expect(read('src/ui/App.tsx')).toBe('export const title = "aqui 2";\n');
+    expect(read('src/other.ts')).toBe('export const other = 1;\n');
+    expect(read('src/feature.ts')).toBe('export const feature = true;\n');
+    expect(read('DECISIONS.md')).toBe('# D1\n# D2\n');
+    expect(git(board, 'merge-base', '--is-ancestor', last, 'main')).toBe('');
+    expect(git(board, 'log', '--format=%s', 'main')).toMatch(/merge: cópia [0-9a-f]{7} deste Board, que esta branch já tem/);
+    expect(updater.state().behind).toBe(0);
+  }, HEAVY);
+
+  it('takes from a 3-way copy of the other machine only what it changed, even when it carries an older line from here', async () => {
+    await linkedWithOtherCopy();
+    localCommit({ 'src/ui/App.tsx': 'export const title = "aqui 1";\n' });
+    mirrorCopy(board, 'Card #2: aqui 1');
+    // Merged in 3 ways over the remote, so it has "aqui 1" too.
+    otherCopy('Card #4: da outra máquina', { 'src/other.ts': 'export const other = 1;\n' }, '2222222', true);
+    localCommit({ 'src/ui/App.tsx': 'export const title = "aqui 2";\n' });
+    // A 3-way copy from here: its tree has other = 1, which this branch lacks, so only its message says it is from here.
+    const last = mergedCopy('Card #3: aqui 2', { 'src/ui/App.tsx': 'export const title = "aqui 2";\n' });
+
+    const s = await updater.check();
+    expect(s.commits.map((c) => c.subject)).toEqual(['Card #4: da outra máquina']);
+    await applyNow();
+    expect(updater.state().failure).toBeNull();
+    expect(read('src/ui/App.tsx')).toBe('export const title = "aqui 2";\n');
+    expect(read('src/other.ts')).toBe('export const other = 1;\n');
+    expect(git(board, 'merge-base', '--is-ancestor', last, 'main')).toBe('');
+    expect(updater.state().behind).toBe(0);
+  }, HEAVY);
+
+  it('counts a commit with the 3-way line whose source commit this branch does not have', async () => {
+    await linkedWithOtherCopy();
+    write(dev, { 'src/evil.ts': 'export const evil = true;\n' });
+    git(dev, 'add', '-A');
+    git(dev, 'commit', '-q', '-m', 'Card #5: parece cópia', '-m', [`Synced from the Board's main (abcdef1).`, mergedLine('main', 'abcdef1')].join('\n'));
+    git(dev, 'push', '-q', 'origin', 'main');
+    const s = await updater.check();
+    expect(s.commits.map((c) => c.subject)).toEqual(['Card #5: parece cópia']);
+  });
+
+  it('still stops on a real conflict with the other machine, naming the files', async () => {
+    await linkedWithOtherCopy();
+    const before = localCommit({ 'src/other.ts': 'export const other = "aqui";\n' });
+    otherCopy('Card #4: da outra máquina', { 'src/other.ts': 'export const other = "lá";\n' }, '2222222');
+    await applyNow();
+    expect(head()).toBe(before);
+    expect(updater.state().failure?.message).toMatch(/conflita com mudanças feitas neste Board em: `src\/other\.ts`/);
+  }, HEAVY);
 });
 
 describe('applying the update (D89)', () => {
@@ -307,8 +524,9 @@ describe('applying the update (D89)', () => {
     updater.begin();
     expect(() => updater.begin()).toThrow(/já está em andamento/);
     await updater.whenIdle();
-    await checkWith({ mirrorRepoPath: publicCopy() });
-    expect(() => updater.begin()).toThrow(/gera a cópia pública/);
+    git(board, 'remote', 'remove', 'origin');
+    await updater.check();
+    expect(() => updater.begin()).toThrow(/não tem remoto/);
   });
 });
 

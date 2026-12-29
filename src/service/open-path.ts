@@ -123,8 +123,19 @@ export function openCommand(
   return { cmd: 'xdg-open', args: [target.path] };
 }
 
+/**
+ * Whether Windows has no such program. A name that is not an .exe goes through cmd.exe, which starts
+ * even when the name does not exist: 'spawn' fires and the failure only comes at its exit (card #736).
+ */
+function missingOnWindows(cmd: string, args: string[]): boolean {
+  if (process.platform !== 'win32') return false;
+  const parse = (spawn as unknown as { _parse: (c: string, a: string[], o: object) => { file?: string | null } })._parse;
+  return !parse(cmd, args, {}).file;
+}
+
 /** Starts the program apart from the server; rejects when it cannot start (e.g. not on the PATH). */
 export function launchDetached(cmd: string, args: string[]): Promise<void> {
+  if (missingOnWindows(cmd, args)) return Promise.reject(Object.assign(new Error(`spawn ${cmd} ENOENT`), { code: 'ENOENT' }));
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
     child.once('spawn', () => resolve());

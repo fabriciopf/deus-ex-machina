@@ -73,7 +73,7 @@ export const flow = defineMessages(
     'byApp.lead': 'Lead time',
 
     'tokens.title': 'Tokens por agente e modelo',
-    'tokens.note': 'Tokens equivalentes (ponderados pelo preço) das execuções do Board, no dia em que cada uma começou. A linha tracejada é o limite mais restritivo do plano, distribuído por dia: coluna acima dela é um dia num ritmo que, mantido, esgota o limite antes de ele renovar.',
+    'tokens.note': 'Tokens equivalentes (ponderados pelo preço, com o cache) das execuções do Board, no dia em que cada uma começou. A linha tracejada é o limite mais restritivo do plano, distribuído por dia: coluna acima dela é um dia num ritmo que, mantido, esgota o limite antes de ele renovar.',
     'tokens.empty': 'Nenhuma execução contou tokens neste recorte.',
     'tokens.other': 'Outros',
     'tokens.defaultModel': 'modelo padrão',
@@ -167,7 +167,7 @@ export const flow = defineMessages(
       'byApp.lead': 'Lead time',
 
       'tokens.title': 'Tokens by agent and model',
-      'tokens.note': 'Equivalent tokens (weighted by price) of the Board runs, on the day each one started. The dashed line is the plan’s tightest limit, spread over a day: a column above it is a day at a pace that, if kept, uses up the limit before it renews.',
+      'tokens.note': 'Equivalent tokens (weighted by price, cache included) of the Board runs, on the day each one started. The dashed line is the plan’s tightest limit, spread over a day: a column above it is a day at a pace that, if kept, uses up the limit before it renews.',
       'tokens.empty': 'No run counted tokens in this selection.',
       'tokens.other': 'Others',
       'tokens.defaultModel': 'default model',
@@ -260,7 +260,7 @@ export const flow = defineMessages(
       'byApp.lead': 'Tiempo de entrega',
 
       'tokens.title': 'Tokens por agente y modelo',
-      'tokens.note': 'Tokens equivalentes (ponderados por precio) de las ejecuciones del Board, el día en que empezó cada una. La línea discontinua es el límite más restrictivo del plan, repartido por día: una columna por encima es un día a un ritmo que, si se mantiene, agota el límite antes de que se renueve.',
+      'tokens.note': 'Tokens equivalentes (ponderados por precio, con la caché) de las ejecuciones del Board, el día en que empezó cada una. La línea discontinua es el límite más restrictivo del plan, repartido por día: una columna por encima es un día a un ritmo que, si se mantiene, agota el límite antes de que se renueve.',
       'tokens.empty': 'Ninguna ejecución contó tokens en esta selección.',
       'tokens.other': 'Otros',
       'tokens.defaultModel': 'modelo predeterminado',

@@ -12,38 +12,38 @@ const full = (n: number) => n.toLocaleString(locale());
 const weight = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 3 });
 const runsText = (n: number) => (n === 1 ? t('board.tile.tokensOneRun') : t('board.tile.tokensRuns', { count: n }));
 
-/** "entrada 10.000 · escrita de cache 50.000 · leitura de cache 1.600.000 · saída 20.000", with "× peso" when given. */
+/** "entrada 10.000 · saída 20.000", with "× peso" when given. The cache stays out (card #200). */
 export function partsLine(p: TokenParts, w?: TokenWeights): string {
-  const item = (key: 'input' | 'cacheWrite' | 'cacheRead' | 'output') =>
+  const item = (key: 'input' | 'output') =>
     t(`board.tile.part.${key}`, { n: full(p[key]) }) + (w ? ` ${TIMES} ${weight(w[key])}` : '');
-  return [item('input'), item('cacheWrite'), item('cacheRead'), item('output')].join(' · ');
+  return [item('input'), item('output')].join(' · ');
 }
 
 /**
  * Tokens badge on the card cover (card #204, D105; card #233, D126). The cover shows the price-weighted
- * "tokens equivalentes" of the runs that recorded the four parts; the tooltip has the parts and their weights.
- * Runs from before the split kept only the raw sum: they show as "não detalhado" and are never split.
- * Null when the card has no tokens to show.
+ * "tokens equivalentes" of the runs that recorded the four parts, without the cache (card #200); the tooltip
+ * has the input, the output and their weights. Runs from before the split kept the input summed with the
+ * cache: they show as "não detalhado", with only the output. Null when the card has no tokens to show.
  */
 export function tokenBadge(tokens: CardTokens | null): { text: string; title: string } | null {
   if (!tokens) return null;
-  const total = tokens.input + tokens.output;
-  if (total <= 0) return null;
-  const parts: string[] = [];
   const d = tokens.detail;
+  const u = tokens.undetailed;
+  // A run that so far only touched the cache has nothing to show.
+  if ((d ? d.input + d.output : 0) + (u ? u.output : 0) <= 0) return null;
+  const parts: string[] = [];
   if (d) {
     parts.push(t('board.tile.tokensEqTitle', { total: full(d.equivalent), runs: runsText(d.runs) }));
     parts.push(partsLine(d, d.weights));
-    parts.push(t('board.tile.tokensRaw', { total: full(d.input + d.cacheWrite + d.cacheRead + d.output) }));
+    parts.push(t('board.tile.tokensRaw', { total: full(d.input + d.output) }));
   }
-  const u = tokens.undetailed;
   if (u) {
-    parts.push(t('board.tile.tokensUndetailed', { total: full(u.input + u.output), input: full(u.input), output: full(u.output), runs: runsText(u.runs) }));
+    parts.push(t('board.tile.tokensUndetailed', { output: full(u.output), runs: runsText(u.runs) }));
   }
   if (tokens.byAgent.length > 1) {
     for (const a of tokens.byAgent) parts.push(t('board.tile.tokensAgent', { name: agentLabel(a.agent), total: full(a.input + a.output), runs: runsText(a.runs) }));
   }
-  const text = d ? t('board.tile.tokensEq', { total: compactTokens(d.equivalent) }) : t('board.tile.tokens', { total: compactTokens(total) });
+  const text = d ? t('board.tile.tokensEq', { total: compactTokens(d.equivalent) }) : t('board.tile.tokens', { total: compactTokens(u?.output ?? 0) });
   return { text, title: parts.join('\n') };
 }
 
@@ -53,20 +53,19 @@ function points(n: number): string {
 }
 
 /** Tokens and plan usage of one run in the card history (D126): the text after the turns and its tooltip. */
-export function executionTokens(exec: Pick<Execution, 'tokensIn' | 'tokensOut' | 'tokenParts' | 'tokensEquivalent' | 'usageDelta'>): {
+export function executionTokens(exec: Pick<Execution, 'tokensOut' | 'tokenParts' | 'tokensEquivalent' | 'usageDelta'>): {
   text: string;
   title: string;
   usage: string | null;
   usageTitle: string | null;
 } {
-  const raw = exec.tokensIn + exec.tokensOut;
   let text: string;
   let title: string;
   if (exec.tokenParts && exec.tokensEquivalent !== null) {
     text = t('card.exec.tokensEq', { tokens: full(exec.tokensEquivalent) });
-    title = [partsLine(exec.tokenParts), t('board.tile.tokensRaw', { total: full(raw) })].join('\n');
+    title = [partsLine(exec.tokenParts), t('board.tile.tokensRaw', { total: full(exec.tokenParts.input + exec.tokenParts.output) })].join('\n');
   } else {
-    text = t('card.exec.tokensUndetailed', { tokens: full(raw) });
+    text = t('card.exec.tokensUndetailed', { tokens: full(exec.tokensOut) });
     title = t('card.exec.tokensUndetailedTitle');
   }
   const d = exec.usageDelta;

@@ -618,11 +618,15 @@ export interface CardTokens {
   output: number;
   /** Runs summed, including the one in progress. */
   runs: number;
-  /** Split by agent, largest first; one entry when every run used the same agent. */
+  /**
+   * Split by agent, largest first; one entry when every run used the same agent. Here `input` leaves the
+   * cache out (card #200), so a run from before migration 18, whose input cannot be told from its cache,
+   * adds only its output.
+   */
   byAgent: { agent: string; input: number; output: number; runs: number }[];
   /**
    * The four parts of the runs that recorded them (migration 18, D126), summed, and their price-weighted
-   * total. Null when no run of the card recorded the parts.
+   * total without the cache (card #200). Null when no run of the card recorded the parts.
    */
   detail: (TokenParts & { equivalent: number; runs: number; weights: TokenWeights }) | null;
   /** Runs from before migration 18, with only the sum: shown as "não detalhado", never split (D126). */
@@ -645,6 +649,11 @@ export const DEFAULT_TOKEN_WEIGHTS: TokenWeights = { input: 1, cacheWrite: 1.25,
 /** Price-weighted tokens, rounded to a whole token. */
 export function equivalentTokens(p: TokenParts, w: TokenWeights = DEFAULT_TOKEN_WEIGHTS): number {
   return Math.round(p.input * w.input + p.cacheWrite * w.cacheWrite + p.cacheRead * w.cacheRead + p.output * w.output);
+}
+
+/** Price-weighted tokens without the cache, written or read: what the cards and their runs show (card #200). */
+export function uncachedEquivalentTokens(p: TokenParts, w: TokenWeights = DEFAULT_TOKEN_WEIGHTS): number {
+  return equivalentTokens({ ...p, cacheWrite: 0, cacheRead: 0 }, w);
 }
 
 /** How much a run moved one plan window (D126), in percentage points; null when it cannot be measured. */
@@ -678,7 +687,7 @@ export interface Execution {
   tokensOut: number;
   /** The four parts (D126); null for a run from before migration 18, which kept only the sum. */
   tokenParts: TokenParts | null;
-  /** Price-weighted tokens with the current weights; null when the parts are unknown. */
+  /** Price-weighted tokens with the current weights, without the cache (card #200); null when the parts are unknown. */
   tokensEquivalent: number | null;
   /** How much the run moved the 5-hour and 7-day windows (D126); null when it cannot be measured. */
   usageDelta: { fiveHour: UsageDelta | null; sevenDay: UsageDelta | null } | null;

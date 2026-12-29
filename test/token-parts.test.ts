@@ -82,14 +82,15 @@ describe('tokens equivalentes', () => {
     expect(t.input).toBe(1_105_000);
     expect(t.output).toBe(13_000);
     expect(t.runs).toBe(3);
-    expect(t.byAgent).toEqual([{ agent: 'claude', input: 1_105_000, output: 13_000, runs: 3 }]);
+    expect(t.byAgent).toEqual([{ agent: 'claude', input: 3_000, output: 13_000, runs: 3 }]);
     expect(t.detail).toEqual({
       input: 3_000,
       cacheWrite: 2_000,
       cacheRead: 100_000,
       output: 3_000,
       runs: 2,
-      equivalent: 3_000 + 2_500 + 10_000 + 15_000,
+      // The cache is recorded but does not count (card #200).
+      equivalent: 3_000 + 15_000,
       weights: DEFAULT_TOKEN_WEIGHTS,
     });
     expect(t.undetailed).toEqual({ input: 1_000_000, output: 10_000, runs: 1 });
@@ -98,34 +99,39 @@ describe('tokens equivalentes', () => {
 
     // Other weights change the total without touching what was recorded.
     ctx.service.tokenWeights = { input: 1, cacheWrite: 1, cacheRead: 1, output: 1 };
-    expect(ctx.service.listCards({}).find((c) => c.id === id)!.tokens!.detail!.equivalent).toBe(108_000);
+    expect(ctx.service.listCards({}).find((c) => c.id === id)!.tokens!.detail!.equivalent).toBe(6_000);
   });
 
-  it('the badge shows the equivalent tokens, the parts with weights, and the old runs as "não detalhado"', () => {
+  it('the badge shows the equivalent tokens without the cache, the parts with weights, and the old runs as "não detalhado"', () => {
     setLang('pt-BR');
     const b = tokenBadge({
       input: 1_105_000,
       output: 13_000,
       runs: 3,
-      byAgent: [{ agent: 'claude', input: 1_105_000, output: 13_000, runs: 3 }],
-      detail: { input: 3_000, cacheWrite: 2_000, cacheRead: 100_000, output: 3_000, runs: 2, equivalent: 30_500, weights: DEFAULT_TOKEN_WEIGHTS },
+      byAgent: [{ agent: 'claude', input: 3_000, output: 13_000, runs: 3 }],
+      detail: { input: 3_000, cacheWrite: 2_000, cacheRead: 100_000, output: 3_000, runs: 2, equivalent: 18_000, weights: DEFAULT_TOKEN_WEIGHTS },
       undetailed: { input: 1_000_000, output: 10_000, runs: 1 },
     })!;
-    expect(b.text).toBe(`30,5${NBSP}mil tokens eq.`);
+    expect(b.text).toBe(`18${NBSP}mil tokens eq.`);
     expect(b.title.split('\n')).toEqual([
-      'Tokens equivalentes, ponderados pelo preço: 30.500, em 2 execuções.',
-      'entrada 3.000 × 1 · escrita de cache 2.000 × 1,25 · leitura de cache 100.000 × 0,1 · saída 3.000 × 5',
-      'Sem peso: 108.000',
-      'Não detalhado: 1.010.000 em 1 execução de antes da separação por tipo (entrada 1.000.000, com o cache; saída 10.000).',
+      'Tokens equivalentes, ponderados pelo preço, sem o cache: 18.000, em 2 execuções.',
+      'entrada 3.000 × 1 · saída 3.000 × 5',
+      'Sem peso: 6.000',
+      'Não detalhado: saída 10.000 em 1 execução de antes da separação por tipo (a entrada foi guardada somada ao cache e fica fora).',
     ]);
   });
 
-  it('a card with only old runs shows the raw total, never an invented split', () => {
+  it('a card with only old runs shows the output alone, never an invented split', () => {
     setLang('pt-BR');
     const b = tokenBadge({ input: 500, output: 50, runs: 1, byAgent: [], detail: null, undetailed: { input: 500, output: 50, runs: 1 } })!;
-    expect(b.text).toBe('550 tokens');
-    expect(b.title).toBe('Não detalhado: 550 em 1 execução de antes da separação por tipo (entrada 500, com o cache; saída 50).');
+    expect(b.text).toBe('50 tokens');
+    expect(b.title).toBe('Não detalhado: saída 50 em 1 execução de antes da separação por tipo (a entrada foi guardada somada ao cache e fica fora).');
     expect(b.title).not.toMatch(/leitura de cache|eq\./);
+  });
+
+  it('a card whose runs only touched the cache so far has no badge (card #200)', () => {
+    const detail = { input: 0, cacheWrite: 2_000, cacheRead: 100_000, output: 0, runs: 1, equivalent: 0, weights: DEFAULT_TOKEN_WEIGHTS };
+    expect(tokenBadge({ input: 102_000, output: 0, runs: 1, byAgent: [], detail, undetailed: null })).toBeNull();
   });
 });
 
@@ -158,7 +164,7 @@ describe('how much a run moved the plan windows', () => {
       usage_shared: 1,
     });
     expect(x.tokenParts).toEqual({ input: 100, cacheWrite: 0, cacheRead: 1000, output: 10 });
-    expect(x.tokensEquivalent).toBe(250);
+    expect(x.tokensEquivalent).toBe(150);
     expect(x.usageDelta).toEqual({ fiveHour: { points: 3, shared: true }, sevenDay: { points: 1, shared: true } });
     const old = rowToExecution(base);
     expect(old.tokenParts).toBeNull();
@@ -167,12 +173,12 @@ describe('how much a run moved the plan windows', () => {
 
     setLang('pt-BR');
     const shown = executionTokens(x);
-    expect(shown.text).toBe('250 tokens eq.');
-    expect(shown.title).toBe('entrada 100 · escrita de cache 0 · leitura de cache 1.000 · saída 10\nSem peso: 1.110');
+    expect(shown.text).toBe('150 tokens eq.');
+    expect(shown.title).toBe('entrada 100 · saída 10\nSem peso: 110');
     expect(shown.usage).toBe('5 horas +3 p.p. · Semana +1 p.p.');
     expect(shown.usageTitle).toMatch(/Outras execuções rodaram ao mesmo tempo/);
     const shownOld = executionTokens(old);
-    expect(shownOld.text).toBe('1.110 tokens (não detalhado)');
+    expect(shownOld.text).toBe('10 tokens de saída (não detalhado)');
     expect(shownOld.usage).toBeNull();
   });
 

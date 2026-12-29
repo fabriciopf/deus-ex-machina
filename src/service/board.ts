@@ -7,7 +7,7 @@ import type { EventBus } from '../server/bus.js';
 import {
   AGENTS,
   DEFAULT_TOKEN_WEIGHTS,
-  equivalentTokens,
+  uncachedEquivalentTokens,
   EFFORT_LEVELS,
   NEWEST_FIRST_STATUSES,
   UNSEEN_STATUSES,
@@ -170,7 +170,7 @@ export function rowToExecution(r: Row, weights: TokenWeights = DEFAULT_TOKEN_WEI
     tokensIn: r.tokens_in,
     tokensOut: r.tokens_out,
     tokenParts: parts,
-    tokensEquivalent: parts ? equivalentTokens(parts, weights) : null,
+    tokensEquivalent: parts ? uncachedEquivalentTokens(parts, weights) : null,
     usageDelta: rowUsageDelta(r),
     transcriptPath: r.transcript_path ?? null,
     summaryMd: r.summary_md ?? null,
@@ -808,10 +808,10 @@ export class BoardService {
       t.runs += r.runs;
       const a = t.byAgent.find((x) => x.agent === r.agent);
       if (a) {
-        a.input += r.input;
+        a.input += r.plain;
         a.output += r.output;
         a.runs += r.runs;
-      } else t.byAgent.push({ agent: r.agent, input: r.input, output: r.output, runs: r.runs });
+      } else t.byAgent.push({ agent: r.agent, input: r.plain, output: r.output, runs: r.runs });
       if (r.detailed) {
         const d = t.detail ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, equivalent: 0, runs: 0, weights: this.tokenWeights };
         d.input += r.plain;
@@ -835,7 +835,7 @@ export class BoardService {
         continue;
       }
       t.byAgent.sort((a, b) => b.input + b.output - (a.input + a.output));
-      if (t.detail) t.detail.equivalent = equivalentTokens(t.detail, this.tokenWeights);
+      if (t.detail) t.detail.equivalent = uncachedEquivalentTokens(t.detail, this.tokenWeights);
       // A detailed run with no tokens (it failed before the first message) says nothing.
       if (t.detail && t.detail.input + t.detail.cacheWrite + t.detail.cacheRead + t.detail.output === 0) t.detail = null;
       if (t.undetailed && t.undetailed.input + t.undetailed.output === 0) t.undetailed = null;

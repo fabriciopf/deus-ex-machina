@@ -190,7 +190,7 @@ export const FIELDS: Field[] = [
   field({ key: 'transcriptRetentionDays', tab: 'claude', type: 'number' }),
   // Weights of the "tokens equivalentes" (D126).
   field({ key: 'tokenWeightInput', tab: 'claude', type: 'number', min: 0, step: 0.05, hasHint: true }),
-  field({ key: 'tokenWeightCacheWrite', tab: 'claude', type: 'number', min: 0, step: 0.05 }),
+  field({ key: 'tokenWeightCacheWrite', tab: 'claude', type: 'number', min: 0, step: 0.05, hasHint: true }),
   field({ key: 'tokenWeightCacheRead', tab: 'claude', type: 'number', min: 0, step: 0.05 }),
   field({ key: 'tokenWeightOutput', tab: 'claude', type: 'number', min: 0, step: 0.05 }),
   // Antigravity CLI (D93): how Antigravity CLI runs. Which agent runs the cards is on the Runs tab.

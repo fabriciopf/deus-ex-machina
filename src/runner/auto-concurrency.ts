@@ -1,4 +1,4 @@
-import { MAX_CONCURRENCY, type ConcurrencyInfo, type UsageSnapshot } from '../shared/domain.js';
+import { MAX_CONCURRENCY, type ConcurrencyInfo, type UsageSnapshot, type UsageWindow } from '../shared/domain.js';
 
 /**
  * Automatic concurrency (D47): the Board opens as many runs as the 5-hour plan window allows, so the
@@ -43,8 +43,17 @@ export const MIN_RUN_SAMPLES = 5;
 export const RUN_LENGTH_PERCENTILE = 0.75;
 
 const MIN = 60000;
-const pct = (x: number) => `${Math.round(x * 100)}%`;
-const fmt = (x: number) => (Math.round(x * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+export const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** An estimated share of the window: two significant digits, since more would only look precise. */
+const estimate = (x: number) => `~${(x * 100).toLocaleString('pt-BR', { maximumSignificantDigits: 2 })}%`;
+
+/** When a window renews: "às 14:20", or "em 02/01 às 14:20" on another day. */
+export function renewalTime(resetsAt: number, now: number): string {
+  const d = new Date(resetsAt * 1000);
+  const time = `às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `em ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${time}`;
+}
 
 export interface BurnRate {
   /** Utilization (0..1) one run consumes per minute. */
@@ -175,6 +184,63 @@ export function shareUntilReset(left: number, remainingMinutes: number, perRun: 
   return { left, committed, reserve, perNewRun, newRuns };
 }
 
+/** What the automatic limit was decided from, for the two texts the user reads. */
+export interface LimitCase {
+  /** The window that limits the runs, with its article left out: "sessão de 5h", "cota semanal do gemini-3.8-flash". */
+  window: string;
+  used: number;
+  elapsed: number;
+  /** From renewalTime. */
+  renews: string;
+  runs: RunTiming;
+  share: WindowShare;
+  /** The three ceilings: what is left of the window, the pace against time, and growing gradually. */
+  byShare: number;
+  byPace: number;
+  ramp: number;
+  limit: number;
+}
+
+/** The text of a window at the cap, or already refused by the plan whatever its last reading. */
+const usedUp = (window: string, w: UsageWindow, now: number) =>
+  w.status === 'rejected'
+    ? `o limite da ${window} foi atingido, e ela renova ${renewalTime(w.resetsAt, now)}`
+    : `já foram usados ${pct(w.utilization)} da ${window}, que só renova ${renewalTime(w.resetsAt, now)}`;
+
+/** The text of usage running ahead of time, the same for both agents. */
+export const aheadReason = (window: string, used: number, elapsed: number) =>
+  `a ${window} está sendo gasta rápido demais (${pct(used)} usados com ${pct(elapsed)} do tempo passado), e o limite volta a subir quando o ritmo baixar`;
+
+/**
+ * Why the limit is what it is (card #746). `reason` goes to the strip at the foot, so it says only
+ * what decided, in plain words. The calculation goes to `detail`, which only the header tooltip shows.
+ */
+export function explainLimit(c: LimitCase): { reason: string; detail: string } {
+  const { share: b, runs } = c;
+  const going = runs.ages.length;
+  const usage = `${pct(c.used)} usados com ${pct(c.elapsed)} do tempo passado`;
+  let reason: string;
+  if (b.committed + b.reserve > b.left) {
+    reason = `o que resta da ${c.window} (${pct(b.left)}) só dá para ${going ? 'o que já está rodando' : 'uma execução por vez'}, e ela renova ${c.renews}`;
+  } else if (c.limit >= MAX_CONCURRENCY) {
+    reason = 'é o máximo de execuções que o Board roda ao mesmo tempo';
+  } else if (c.byShare <= c.limit) {
+    reason = `o que resta da ${c.window} (${pct(b.left)}) dá para ${c.limit} ${c.limit === 1 ? 'execução' : 'execuções'} até ela renovar, ${c.renews}`;
+  } else if (c.byPace <= c.limit) {
+    reason = `com mais que isso, a ${c.window} poderia acabar antes de renovar (${usage})`;
+  } else {
+    reason = `há folga na ${c.window} (${usage}), e o limite sobe aos poucos, conforme o Board mede o consumo`;
+  }
+  const detail = [
+    `${c.window} com ${pct(c.used)} usados e ${pct(c.elapsed)} do tempo passado, sobram ${pct(b.left)}`,
+    going ? `em andamento: ${going}, que ${going === 1 ? 'deve' : 'devem'} gastar ${estimate(b.committed)} até terminar` : 'nenhuma em andamento',
+    b.reserve > 0 ? `reserva para mais uma: ${estimate(b.reserve)}` : 'sem reserva, porque não cabe outra antes de renovar',
+    `cada nova: ${estimate(b.perNewRun)} (execução típica de ${Math.round(runs.typicalMinutes)} min)`,
+    `vale o menor destes limites: ${Math.min(MAX_CONCURRENCY, c.byShare)} pelo que sobra, ${Math.min(MAX_CONCURRENCY, c.byPace)} pelo ritmo, ${Math.min(MAX_CONCURRENCY, c.ramp)} pela subida aos poucos`,
+  ].join('; ');
+  return { reason, detail };
+}
+
 export interface AutoInput {
   usage: UsageSnapshot | null;
   now: number;
@@ -186,36 +252,35 @@ export interface AutoInput {
 
 /** How many runs may be going right now in automatic mode, and why. */
 export function decideAuto({ usage, now, rate, runs = { ages: [], typicalMinutes: DEFAULT_RUN_MINUTES } }: AutoInput): ConcurrencyInfo {
-  const info = (limit: number, reason: string): ConcurrencyInfo => ({ mode: 'auto', limit: Math.max(MIN_RUNS, Math.min(MAX_CONCURRENCY, limit)), reason });
-  const oneAtATime = 'uma execução por vez';
+  const info = (limit: number, reason: string, detail?: string): ConcurrencyInfo => ({
+    mode: 'auto',
+    limit: Math.max(MIN_RUNS, Math.min(MAX_CONCURRENCY, limit)),
+    reason,
+    ...(detail ? { detail } : {}),
+  });
 
   const week = usage?.sevenDay;
   if (week && week.resetsAt * 1000 > now && (week.status === 'rejected' || week.utilization >= SAFE_CAP)) {
-    return info(MIN_RUNS, `a semana está em ${pct(week.utilization)}: ${oneAtATime} até a cota semanal renovar`);
+    return info(MIN_RUNS, usedUp('cota da semana', week, now));
   }
 
   const w = usage?.fiveHour;
-  if (!w) return info(START_RUNS, `sem leitura de uso ainda: começa com ${START_RUNS} para medir o consumo`);
-  if (w.resetsAt * 1000 <= now) return info(START_RUNS, `janela de 5h renovada: começa com ${START_RUNS} para medir o consumo`);
+  if (!w) return info(START_RUNS, 'ainda não há leitura do uso do plano, e o Board começa com poucas execuções para medir o consumo');
+  if (w.resetsAt * 1000 <= now) return info(START_RUNS, 'a sessão de 5h foi renovada, e o Board começa com poucas execuções para medir o consumo');
   if (w.status === 'rejected' || w.utilization >= SAFE_CAP) {
-    return info(MIN_RUNS, `sessão de 5h em ${pct(w.utilization)}: ${oneAtATime} até a janela renovar`);
+    return info(MIN_RUNS, usedUp('sessão de 5h', w, now));
   }
 
   const remaining = (w.resetsAt * 1000 - now) / MIN;
   const elapsed = Math.min(1, Math.max(0, 1 - remaining / WINDOW_MINUTES));
   const u = w.utilization;
-  const pace = `uso ${pct(u)} · tempo ${pct(elapsed)} da janela`;
-  if (u - elapsed >= LEAD) {
-    return info(MIN_RUNS, `${pace}: o uso está ${pct(u - elapsed)} à frente do tempo, ${oneAtATime} até o tempo alcançar`);
-  }
+  if (u - elapsed >= LEAD) return info(MIN_RUNS, aheadReason('sessão de 5h', u, elapsed));
 
   // Where usage may be at the end of the horizon: at most LEAD ahead of time, and never above SAFE_CAP.
   const horizon = Math.min(HORIZON_MINUTES, remaining);
   const target = Math.min(SAFE_CAP, Math.min(1, elapsed + horizon / WINDOW_MINUTES) + LEAD);
   const allowedPerMin = Math.max(0, target - u) / Math.max(1, horizon);
-  if (!rate) {
-    return info(START_RUNS, `${pace}: medindo o consumo por execução, ${START_RUNS} por vez até lá`);
-  }
+  if (!rate) return info(START_RUNS, 'o Board ainda está medindo quanto cada execução gasta da sessão de 5h');
   const fits = Math.max(1, Math.floor(allowedPerMin / rate.perRun));
   // A rate measured with n runs says little about 4n: grow at most to double, then measure again.
   const ramp = Math.max(START_RUNS, Math.ceil(2 * rate.avgRuns));
@@ -225,18 +290,18 @@ export function decideAuto({ usage, now, rate, runs = { ages: [], typicalMinutes
   // beyond the minimum: the runs in progress are never stopped, but they are not joined either.
   const overcommitted = b.committed + b.reserve > b.left;
   const byShare = overcommitted ? MIN_RUNS : runs.ages.length + b.newRuns;
-  const limit = Math.min(MAX_CONCURRENCY, fits, ramp, byShare);
-  const why = overcommitted
-    ? ' (as em andamento e a reserva já tomam o saldo: nenhuma nova além de 1 por vez)'
-    : limit === byShare && byShare < Math.min(fits, ramp)
-      ? ' (o saldo decide)' : limit < fits && limit === ramp ? `, sobe aos poucos (até ${limit} agora)` : '';
-  const p = (x: number) => `${fmt(x * 100)}%`;
-  const inProgress = runs.ages.length
-    ? `as ${runs.ages.length} em andamento devem gastar ~${p(b.committed)} até terminar`
-    : 'nenhuma em andamento';
-  const reserveText = b.reserve > 0 ? `reserva de ~${p(b.reserve)} para mais 1 com folga` : 'sem reserva, não cabe outra antes do reset';
-  return info(
+  const limit = Math.max(MIN_RUNS, Math.min(MAX_CONCURRENCY, fits, ramp, byShare));
+  const { reason, detail } = explainLimit({
+    window: 'sessão de 5h',
+    used: u,
+    elapsed,
+    renews: renewalTime(w.resetsAt, now),
+    runs,
+    share: b,
+    byShare,
+    byPace: fits,
+    ramp,
     limit,
-    `${pace}: sobram ${pct(b.left)} até o reset; ${inProgress}, ${reserveText}, cada nova ~${p(b.perNewRun)} (execução típica de ${Math.round(runs.typicalMinutes)} min). Pelo saldo cabem ${byShare}, pelo ritmo ${Math.min(MAX_CONCURRENCY, fits)}${why}`,
-  );
+  });
+  return info(limit, reason, detail);
 }

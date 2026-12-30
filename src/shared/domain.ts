@@ -185,8 +185,10 @@ export interface ConcurrencyInfo {
   mode: 'auto' | 'fixed' | 'unlimited';
   /** null = no ceiling (mode "unlimited"); 0 = the queue does not move. */
   limit: number | null;
-  /** One line in pt-BR; in fixed mode, empty. */
+  /** Why the automatic limit is what it is, in plain pt-BR, with no final period; in fixed mode, empty. */
   reason: string;
+  /** The numbers behind the automatic limit (pt-BR), for the header tooltip only (card #746). */
+  detail?: string;
 }
 
 /** Reasoning effort levels Claude Code accepts in `--effort`. */

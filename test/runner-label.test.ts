@@ -19,12 +19,13 @@ describe('Antigravity CLI part of the counter (D99, D100)', () => {
   it('the tooltip gives the automatic reason, the last reading per model and the quota error', () => {
     const title = antigravityTitle(
       lane({
-        concurrency: { mode: 'auto', limit: 1, reason: 'cota 57% usada · tempo 2% da semana' },
+        concurrency: { mode: 'auto', limit: 1, reason: 'a cota semanal está sendo gasta rápido demais', detail: 'cada nova: ~2%' },
         usage: { observedAt: new Date().toISOString(), note: null, models: { 'gemini-3.8-flash-low': { remaining: 0.43, resetsAt: 1795898991 } } },
         quota: { at: new Date().toISOString(), message: '429 RESOURCE_EXHAUSTED' },
       }),
     );
-    expect(title).toContain('Automático: até 1 por vez (cota 57% usada · tempo 2% da semana)');
+    expect(title).toContain('Automático, até 1 por vez: a cota semanal está sendo gasta rápido demais.');
+    expect(title).toContain('A conta: cada nova: ~2%.');
     expect(title).toContain('gemini-3.8-flash-low 43%');
     expect(title).toContain('RESOURCE_EXHAUSTED');
     // The old claim that the Board does not read the quota is gone.
@@ -56,8 +57,11 @@ describe('runner counter in the header (D83)', () => {
   });
 
   it('keeps the reason of the automatic limit in the tooltip, and explains 0 and ∞', () => {
-    const held = { mode: 'auto' as const, limit: 1, reason: 'sessão de 5h em 96%: uma execução por vez até a janela renovar' };
-    expect(concurrencyTitle(held)).toContain(`Automático: até 1 por vez (${held.reason}).`);
+    const held = { mode: 'auto' as const, limit: 1, reason: 'já foram usados 96% da sessão de 5h, que só renova às 14:20' };
+    expect(concurrencyTitle(held)).toContain(`Automático, até 1 por vez: ${held.reason}.`);
+    // The numbers come after, in a paragraph of their own, and only when there are any (card #746).
+    expect(concurrencyTitle(held)).not.toMatch(/A conta/);
+    expect(concurrencyTitle({ ...held, detail: 'sobram 4%' })).toMatch(/\n\nA conta: sobram 4%\.$/);
     expect(concurrencyTitle({ mode: 'fixed', limit: 0, reason: '' })).toMatch(/nada novo sai da fila/);
     expect(concurrencyTitle({ mode: 'unlimited', limit: null, reason: '' })).toMatch(/Sem limite/);
   });

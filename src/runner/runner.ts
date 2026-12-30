@@ -380,7 +380,7 @@ export class Runner implements RunnerControl {
    */
   tick(): number {
     if (this.closed) return 0;
-    const { limit, reason } = this.concurrency();
+    const { limit, reason, detail } = this.concurrency();
     const agy = this.antigravityConcurrency();
     const limits: Record<AgentId, number | null> = {
       claude: limit,
@@ -397,7 +397,7 @@ export class Runner implements RunnerControl {
       this.orUsage.maybeRefresh(() => this.ctx.bus.publish({ type: 'runner.changed' }));
     }
     // The automatic limit moves with time and usage: let the header know when it changes.
-    const key = `${limit}|${reason}|${agy.limit}|${agy.reason}|${limits.codex}|${limits.openrouter}|${limits.ollama}|${fallback?.from}>${fallback?.to}`;
+    const key = `${limit}|${reason}|${detail}|${agy.limit}|${agy.reason}|${agy.detail}|${limits.codex}|${limits.openrouter}|${limits.ollama}|${fallback?.from}>${fallback?.to}`;
     if (key !== this.lastConcurrency) {
       this.lastConcurrency = key;
       this.ctx.bus.publish({ type: 'runner.changed' });

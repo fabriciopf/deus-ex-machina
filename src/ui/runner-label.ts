@@ -10,10 +10,15 @@ export function showRunnerPill(runner: (Pick<RunnerState, 'running'> & Partial<P
   return !!runner && (runner.running > 0 || !!runner.fallback?.to);
 }
 
+/** The numbers behind the automatic limit: only here, the strip at the foot says it in plain words (card #746). */
+function concurrencyDetail(c: ConcurrencyInfo): string[] {
+  return c.detail ? [t('settings.conc.detail', { detail: c.detail })] : [];
+}
+
 /** Tooltip of the header counter, "N de <seletor>" (D83; no "rodando" since card #208). The automatic limit is never below one (MIN_RUNS). */
 export function concurrencyTitle(c: ConcurrencyInfo | undefined): string {
   if (!c) return t('settings.conc.titleNone');
-  if (c?.mode === 'auto') return t('settings.conc.titleAuto', { limit: String(c.limit), reason: c.reason });
+  if (c?.mode === 'auto') return [t('settings.conc.titleAuto', { limit: String(c.limit), reason: c.reason }), ...concurrencyDetail(c)].join('\n\n');
   if (c?.mode === 'unlimited') return t('settings.conc.titleUnlimited');
   if (c?.limit === 0) return t('settings.conc.titleZero');
   return t('settings.conc.titleFixed');
@@ -79,6 +84,7 @@ export function antigravityConcurrencyOptions(lane: Pick<AntigravityLane, 'limit
 export function antigravityTitle(lane: AntigravityLane): string {
   const c = lane.concurrency;
   const parts = [c?.mode === 'auto' ? t('settings.conc.titleAntigravityAuto', { limit: String(c.limit), reason: c.reason }) : t('settings.conc.titleAntigravity')];
+  if (c?.mode === 'auto') parts.push(...concurrencyDetail(c));
   if (lane.usage) {
     const time = new Date(lane.usage.observedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const models = Object.entries(lane.usage.models)

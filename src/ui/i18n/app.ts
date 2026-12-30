@@ -23,7 +23,7 @@ export const app = defineMessages(
 
     'banner.paused': 'O runner está pausado: nada sai da fila "{ready}" até você retomar.',
     'banner.zero': 'Execuções simultâneas em 0: nada sai da fila "{ready}" ({count}) até você escolher outro valor no contador de execuções do cabeçalho.',
-    'banner.auto': 'Modo automático segurando a fila "{ready}" ({count}): {reason}.',
+    'banner.auto': 'Fila "{ready}": {count} à espera de vaga. O modo automático permite até {limit} por vez agora: {reason}.',
 
     'runner.resumed': 'Runner retomado',
     'runner.paused': 'Runner pausado',
@@ -218,7 +218,7 @@ export const app = defineMessages(
 
       'banner.paused': 'The runner is paused: nothing leaves the "{ready}" queue until you resume it.',
       'banner.zero': 'Concurrent runs set to 0: nothing leaves the "{ready}" queue ({count}) until you pick another value in the runs counter in the header.',
-      'banner.auto': 'Automatic mode is holding the "{ready}" queue ({count}): {reason}.',
+      'banner.auto': '"{ready}" queue: {count} waiting for a slot. Automatic mode allows up to {limit} at a time right now: {reason}.',
 
       'runner.resumed': 'Runner resumed',
       'runner.paused': 'Runner paused',
@@ -412,7 +412,7 @@ export const app = defineMessages(
 
       'banner.paused': 'El runner está en pausa: nada sale de la cola "{ready}" hasta que lo reanudes.',
       'banner.zero': 'Ejecuciones simultáneas en 0: nada sale de la cola "{ready}" ({count}) hasta que elijas otro valor en el contador de ejecuciones del encabezado.',
-      'banner.auto': 'El modo automático está reteniendo la cola "{ready}" ({count}): {reason}.',
+      'banner.auto': 'Cola "{ready}": {count} a la espera de un lugar. El modo automático permite hasta {limit} a la vez ahora: {reason}.',
 
       'runner.resumed': 'Runner reanudado',
       'runner.paused': 'Runner en pausa',

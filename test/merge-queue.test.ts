@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -287,6 +288,38 @@ describe('merge queue on approval (card #122)', { timeout: MERGE_TEST_TIMEOUT },
     }
     expect(comments(b.id)).toMatch(/Fila de merge concluída/);
     expect(ctx.service.getCardDetail(a.id).events.some((e) => e.type === 'merge_done')).toBe(true);
+  });
+
+  it('a branch with a pack over 1 MB is pushed in one piece, not in chunks the server refuses (card #213)', async () => {
+    const f = fixture();
+    // In a process of its own: some of the queue's git calls are synchronous and would block a server here.
+    const server = spawn(process.execPath, [path.join(import.meta.dirname, 'git-http-server.mjs'), f.origin], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      const base = await new Promise<string>((resolve, reject) => {
+        server.stdout.once('data', (d) => resolve(String(d).trim()));
+        server.once('exit', (code) => reject(new Error(`git-http-server: exit ${code}`)));
+      });
+      const github = `https://github.com/${f.slug}.git`;
+      git(f.repo, 'config', '--unset', `url.${f.origin}.insteadOf`);
+      git(f.repo, 'config', `url.${base}.insteadOf`, github);
+      const a = await reviewCard(f, { 'fA.txt': 'a\n' });
+      // Random bytes do not compress: the pack is as large as the file.
+      fs.writeFileSync(path.join(a.worktreePath!, 'icone.png'), randomBytes(3 * 1024 * 1024));
+      git(a.worktreePath!, 'add', '.');
+      git(a.worktreePath!, 'commit', '-q', '-m', 'icone');
+
+      // The server refuses what git does by default, with the error of the card.
+      const plain = spawnSync('git', ['push', 'origin', `HEAD:refs/heads/cb/${a.id}-direto`], { cwd: a.worktreePath!, encoding: 'utf8' });
+      expect(plain.status).not.toBe(0);
+      expect(plain.stderr).toMatch(/HTTP 400/);
+
+      queue.approve(a.id);
+      await until(() => status(a.id) === 'done' || /Fila de merge parada/.test(comments(a.id)));
+      expect(comments(a.id)).not.toMatch(/Fila de merge parada/);
+      expect(git(f.origin, 'cat-file', '-s', 'main:icone.png')).toBe(String(3 * 1024 * 1024));
+    } finally {
+      server.kill();
+    }
   });
 
   it('a project without autoMerge approves as before: straight to "Concluída", no PR', async () => {

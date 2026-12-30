@@ -69,6 +69,12 @@ const DEFAULTS = {
 const MAX_PASSES = 3;
 const MERGE_ATTEMPTS = 3;
 const NET_TIMEOUT_MS = 5 * 60_000;
+/**
+ * Above `http.postBuffer` (1 MB by default) git sends the pack over HTTPS in chunks, without its size,
+ * and GitHub may answer HTTP 400 ("RPC failed; HTTP 400 ... the remote end hung up unexpectedly"):
+ * a 3 MB branch with images never left the machine (card #213). Up to this size it goes in one piece.
+ */
+const PUSH_BUFFER_BYTES = 256 * 1024 * 1024;
 const LOG_TAIL = 3500;
 
 export const defaultExec: Exec = (cmd, args, cwd, opts = {}) =>
@@ -708,7 +714,7 @@ export class MergeQueue {
     const { service } = this.ctx;
     this.setStep(r.cardId, 'push', 'Enviando a branch para o origin');
     // From the main checkout: the Board's own push, not an agent's, so the card's push lock does not apply. Never forced.
-    const push = await this.git(r.repo, ['push', '--quiet', 'origin', `refs/heads/${r.branch}:refs/heads/${r.branch}`]);
+    const push = await this.git(r.repo, ['-c', `http.postBuffer=${PUSH_BUFFER_BYTES}`, 'push', '--quiet', 'origin', `refs/heads/${r.branch}:refs/heads/${r.branch}`]);
     if (push.code !== 0) return toUser(`O push de \`${r.branch}\` foi recusado (a fila nunca força):${fence(text(push))}`);
 
     this.setStep(r.cardId, 'push', 'Abrindo o PR');

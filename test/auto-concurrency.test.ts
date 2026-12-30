@@ -14,6 +14,7 @@ import {
   WINDOW_MINUTES,
   shareUntilReset,
   decideAuto,
+  renewalTime,
   typicalRunMinutes,
 } from '../src/runner/auto-concurrency.js';
 import { isQuotaError } from '../src/runner/agents.js';
@@ -44,10 +45,14 @@ describe('decideAuto', () => {
   it('keeps to one run at a time near the cap of the 5h window or of the week', () => {
     const cap = decideAuto({ usage: snap(SAFE_CAP, 0.99), now: NOW, rate: { perRun: 0.0001, avgRuns: 1 } });
     expect(cap.limit).toBe(MIN_RUNS);
-    expect(cap.reason).toMatch(/sessão de 5h em 95%: uma execução por vez/);
+    expect(cap.reason).toMatch(/^já foram usados 95% da sessão de 5h, que só renova (em \d\d\/\d\d )?às \d\d:\d\d$/);
     const rejected = snap(0.5, 0.9);
     rejected.fiveHour!.status = 'rejected';
-    expect(decideAuto({ usage: rejected, now: NOW, rate: null }).limit).toBe(MIN_RUNS);
+    const refused = decideAuto({ usage: rejected, now: NOW, rate: null });
+    expect(refused.limit).toBe(MIN_RUNS);
+    // Refused at 50%: the percentage would not explain it.
+    expect(refused.reason).toMatch(/limite da sessão de 5h foi atingido/);
+    expect(refused.reason).not.toMatch(/50%/);
     const week = snap(0.1, 0.5, { sevenDay: { utilization: 0.96, resetsAt: Math.round(NOW / 1000) + 86400, status: 'allowed' } });
     const w = decideAuto({ usage: week, now: NOW, rate: null });
     expect(w.limit).toBe(MIN_RUNS);
@@ -59,7 +64,7 @@ describe('decideAuto', () => {
     const rate = { perRun: 0.0001, avgRuns: 2 };
     const ahead = decideAuto({ usage: snap(0.31 + LEAD, 0.3), now: NOW, rate });
     expect(ahead.limit).toBe(MIN_RUNS);
-    expect(ahead.reason).toMatch(/à frente do tempo, uma execução por vez/);
+    expect(ahead.reason).toMatch(/gasta rápido demais \(41% usados com 30% do tempo passado\)/);
     // Same usage, 20 minutes later.
     const later = decideAuto({ usage: snap(0.31 + LEAD, 0.3), now: NOW + 20 * MIN, rate });
     expect(later.limit).toBeGreaterThan(MIN_RUNS);
@@ -156,9 +161,10 @@ describe('share of the window until the reset (card #53, comment of 2026-11-21)'
       runs: { ages: [10, 10], typicalMinutes: 60 },
     });
     expect(d.limit).toBe(5);
-    expect(d.reason).toMatch(/Pelo saldo cabem 5, pelo ritmo \d+ \(o saldo decide\)/);
-    expect(d.reason).toMatch(/as 2 em andamento devem gastar/);
-    expect(d.reason).toMatch(/reserva de .* para mais 1 com folga/);
+    expect(d.reason).toMatch(/o que resta da sessão de 5h \(50%\) dá para 5 execuções até ela renovar/);
+    expect(d.detail).toMatch(/limites: 5 pelo que sobra, \d+ pelo ritmo, 8 pela subida aos poucos/);
+    expect(d.detail).toMatch(/em andamento: 2, que devem gastar ~13% até terminar/);
+    expect(d.detail).toMatch(/reserva para mais uma: ~9%/);
   });
 
   it('whatever the runs in progress and the reading, the limit never plans past what is left of the window', () => {
@@ -200,7 +206,61 @@ describe('share of the window until the reset (card #53, comment of 2026-11-21)'
   it('with the runs in progress and the reserve already over what is left, keeps to one run', () => {
     const d = decideAuto({ usage: snap(0.85, 0.8), now: NOW, rate: { perRun: 0.002, avgRuns: 3 }, runs: { ages: [1, 1, 1], typicalMinutes: 30 } });
     expect(d.limit).toBe(MIN_RUNS);
-    expect(d.reason).toMatch(/já tomam o saldo/);
+    expect(d.reason).toMatch(/\(15%\) só dá para o que já está rodando/);
+  });
+});
+
+describe('the reason is readable, and the numbers stay in the detail (card #746)', () => {
+  // The reading of the card: 13% used with 86% of the window gone, three runs going, rate measured with 1.5 runs.
+  const card = decideAuto({
+    usage: snap(0.13, 0.86),
+    now: NOW,
+    rate: { perRun: 0.00186, avgRuns: 1.5 },
+    runs: { ages: [2, 2, 2], typicalMinutes: 15 },
+  });
+
+  it('says what decided in one plain sentence, and leaves the calculation out of it', () => {
+    expect(card.limit).toBe(3);
+    expect(card.reason).toBe('há folga na sessão de 5h (13% usados com 86% do tempo passado), e o limite sobe aos poucos, conforme o Board mede o consumo');
+    expect(card.reason).not.toMatch(/~|reserva|saldo|típica/);
+    expect(card.detail).toMatch(/em andamento: 3, que devem gastar ~.*; reserva para mais uma: ~.*; cada nova: ~/);
+    expect(card.detail).toMatch(/, 3 pela subida aos poucos$/);
+  });
+
+  it('names the pace when it is the tightest, and the ceiling of the Board at 20', () => {
+    const pace = decideAuto({ usage: snap(0.3, 0.3), now: NOW, rate: { perRun: 0.0005, avgRuns: 20 } });
+    expect(pace.limit).toBe(13);
+    expect(pace.reason).toMatch(/^com mais que isso, a sessão de 5h poderia acabar antes de renovar/);
+    const top = decideAuto({ usage: snap(0.01, 0.6), now: NOW, rate: { perRun: 0.00001, avgRuns: 20 } });
+    expect(top.limit).toBe(MAX_CONCURRENCY);
+    expect(top.reason).toMatch(/máximo de execuções/);
+  });
+
+  it('whatever the reading, no reason ends with a period, nests jargon or repeats the limit in other words', () => {
+    const week = { utilization: 0.97, resetsAt: Math.round(NOW / 1000) + 3 * 86400, status: 'allowed' };
+    const seen = new Set<string>();
+    for (const u of [0, 0.13, 0.5, 0.85, 0.96]) {
+      for (const e of [0, 0.3, 0.86, 0.99]) {
+        for (const rate of [null, { perRun: 0.0001, avgRuns: 1 }, { perRun: 0.004, avgRuns: 3 }]) {
+          for (const ages of [[], [1], [5, 5, 5]]) {
+            for (const sevenDay of [null, week]) {
+              const { reason } = decideAuto({ usage: snap(u, e, { sevenDay }), now: NOW, rate, runs: { ages, typicalMinutes: 15 } });
+              seen.add(reason.replace(/\d+/g, 'N'));
+              expect(reason, reason).not.toMatch(/\.$|~|·|saldo|reserva|reset|undefined|NaN| 0 execu/);
+              expect(reason.length, reason).toBeLessThan(170);
+            }
+          }
+        }
+      }
+    }
+    // The sweep must reach most of the texts, or it proves nothing.
+    expect(seen.size).toBeGreaterThanOrEqual(7);
+  });
+
+  it('a renewal on another day carries the date', () => {
+    const noon = new Date(2026, 11, 30, 12, 0).getTime();
+    expect(renewalTime(new Date(2026, 11, 30, 14, 5).getTime() / 1000, noon)).toBe('às 14:05');
+    expect(renewalTime(new Date(2027, 0, 2, 9, 30).getTime() / 1000, noon)).toBe('em 02/01 às 09:30');
   });
 });
 
@@ -299,7 +359,7 @@ describe('runner in automatic mode', () => {
     ctx.service.moveCard(second.id, { status: 'ready' }, 'user');
     const c = runner.concurrency();
     expect(c).toMatchObject({ mode: 'auto', limit: 1 });
-    expect(c.reason).toMatch(/à frente do tempo/);
+    expect(c.reason).toMatch(/gasta rápido demais/);
     // One card leaves the queue; the other waits for it.
     expect(runner.tick()).toBe(1);
     const statuses = [first.id, second.id].map((id) => ctx.service.getCard(id).status);
@@ -347,9 +407,9 @@ describe('runner reads the runs in progress and the typical run length from its 
 
     const c = runner.concurrency(now);
     expect(c.mode).toBe('auto');
-    expect(c.reason).toMatch(/execução típica de 10 min/);
-    expect(c.reason).toMatch(/as 1 em andamento devem gastar/);
-    expect(c.reason).toMatch(/reserva de .* para mais 1 com folga/);
+    expect(c.detail).toMatch(/execução típica de 10 min/);
+    expect(c.detail).toMatch(/em andamento: 1, que deve gastar/);
+    expect(c.detail).toMatch(/reserva para mais uma: ~/);
   });
 });
 
@@ -454,8 +514,8 @@ describe('two agents: the automatic pace is Claude Code only, Antigravity CLI ha
     meter.sample(reading(0.4, 0), now);
     (runner as unknown as { meter: BurnMeter }).meter = meter;
     const c = runner.concurrency(now);
-    expect(c.reason).toMatch(/as 1 em andamento devem gastar/);
-    expect(c.reason).toMatch(/execução típica de 10 min/);
+    expect(c.detail).toMatch(/em andamento: 1, que deve gastar/);
+    expect(c.detail).toMatch(/execução típica de 10 min/);
     closeRunning();
   });
 

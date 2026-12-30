@@ -119,7 +119,7 @@ describe('automatic Antigravity concurrency (D100)', () => {
     const ahead = decideAgyAuto({ reading: one(0.4, 6 * 24 * 60), model: null, now, rate: null });
     expect(ahead.limit).toBe(1);
     expect(ahead.reason).toMatch(/semana/);
-    expect(ahead.reason).toMatch(/à frente do tempo/);
+    expect(ahead.reason).toMatch(/gasta rápido demais/);
   });
 
   it('measures before it grows, then the rate and what is left decide', () => {
@@ -127,9 +127,13 @@ describe('automatic Antigravity concurrency (D100)', () => {
     const r = one(0.7, 150);
     const measuring = decideAgyAuto({ reading: r, model, now, rate: null });
     expect(measuring.limit).toBe(2);
-    expect(measuring.reason).toMatch(/janela de 5h/);
+    expect(measuring.reason).toMatch(/cota de 5h do gemini-3\.8-flash-low/);
     // A cheap run (0.05% per minute): the ramp holds it at double the runs measured with.
     expect(decideAgyAuto({ reading: r, model, now, rate: { perRun: 0.0005, avgRuns: 2 } }).limit).toBe(4);
+    // Same texts as Claude Code, with the Google quota named; the numbers go to the detail (card #746).
+    const held = decideAgyAuto({ reading: r, model, now, rate: { perRun: 0.0005, avgRuns: 2 } });
+    expect(held.reason).toMatch(/^há folga na cota de 5h do gemini-3\.8-flash-low/);
+    expect(held.detail).toMatch(/cada nova: ~/);
     // An expensive run (1% per minute): one at a time.
     expect(decideAgyAuto({ reading: r, model, now, rate: { perRun: 0.01, avgRuns: 2 } }).limit).toBe(1);
   });

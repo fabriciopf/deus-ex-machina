@@ -4,7 +4,21 @@ import type { Config } from '../config.js';
 import type { EventBus } from '../server/bus.js';
 import type { BoardService } from '../service/board.js';
 import { MAX_CONCURRENCY, type AgyModelQuota, type AgyQuotaReading, type AgyUsageWindow, type ConcurrencyInfo } from '../shared/domain.js';
-import { HORIZON_MINUTES, LEAD, MIN_RUNS, SAFE_CAP, START_RUNS, shareUntilReset, type BurnRate, type RunTiming, DEFAULT_RUN_MINUTES } from './auto-concurrency.js';
+import {
+  DEFAULT_RUN_MINUTES,
+  HORIZON_MINUTES,
+  LEAD,
+  MIN_RUNS,
+  SAFE_CAP,
+  START_RUNS,
+  aheadReason,
+  explainLimit,
+  pct,
+  renewalTime,
+  shareUntilReset,
+  type BurnRate,
+  type RunTiming,
+} from './auto-concurrency.js';
 
 /**
  * The Google quota of Antigravity CLI (D100). Neither ACP nor `agy -p` report it (their `usage` is
@@ -37,8 +51,6 @@ export const WEEK_MINUTES = 7 * 24 * 60;
 
 const MIN = 60000;
 const SETTING = 'antigravityUsage';
-const pct = (x: number) => `${Math.round(x * 100)}%`;
-const fmt = (x: number) => (Math.round(x * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
 // ---------- parsing ----------
 
@@ -140,11 +152,6 @@ export interface AgyAutoInput {
   runs?: RunTiming;
 }
 
-const time = (unixSeconds: number) => {
-  const d = new Date(unixSeconds * 1000);
-  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-};
-
 /**
  * How many Antigravity runs may be going now in automatic mode (D100). The same pace as Claude Code
  * (D47): usage may run at most LEAD ahead of the time passed in the window, what is left must pay for
@@ -153,45 +160,43 @@ const time = (unixSeconds: number) => {
  * and with the quota at zero no run starts (it would only fail), unless AI credits pay for it.
  */
 export function decideAgyAuto({ reading, model, now, rate, runs = { ages: [], typicalMinutes: DEFAULT_RUN_MINUTES } }: AgyAutoInput): ConcurrencyInfo {
-  const info = (limit: number, reason: string): ConcurrencyInfo => ({ mode: 'auto', limit: Math.max(0, Math.min(MAX_CONCURRENCY, limit)), reason });
-  const oneAtATime = 'uma execução por vez';
-  if (!reading) return info(START_RUNS, `sem leitura da cota do Google ainda: começa com ${START_RUNS} enquanto o Board lê`);
+  const info = (limit: number, reason: string, detail?: string): ConcurrencyInfo => ({
+    mode: 'auto',
+    limit: Math.max(0, Math.min(MAX_CONCURRENCY, limit)),
+    reason,
+    ...(detail ? { detail } : {}),
+  });
+  if (!reading) return info(START_RUNS, 'ainda não há leitura da cota do Google, e o Board começa com poucas execuções enquanto lê');
   const q = quotaFor(reading, model);
-  if (!q) return info(START_RUNS, `a leitura da cota não trouxe nenhum modelo: começa com ${START_RUNS}`);
+  if (!q) return info(START_RUNS, 'a leitura da cota do Google não trouxe nenhum modelo, e o Board começa com poucas execuções');
   const { quota } = q;
-  if (quota.resetsAt * 1000 <= now) return info(START_RUNS, `a cota do ${q.model} renovou às ${time(quota.resetsAt)}: começa com ${START_RUNS} até a próxima leitura`);
+  if (quota.resetsAt * 1000 <= now) return info(START_RUNS, `a cota do ${q.model} renovou, e o Board começa com poucas execuções até a próxima leitura`);
+  const renews = renewalTime(quota.resetsAt, now);
   const u = 1 - quota.remaining;
   if (quota.remaining <= 0) {
-    if (reading.note) return info(MIN_RUNS, `cota do ${q.model} esgotada, mas os créditos de IA pagam (${reading.note}): ${oneAtATime}`);
-    return info(0, `cota do ${q.model} esgotada até ${time(quota.resetsAt)}: nenhuma nova até renovar (só falharia)`);
+    if (reading.note) return info(MIN_RUNS, `a cota do ${q.model} está esgotada, mas os créditos de IA pagam as execuções (${reading.note})`);
+    return info(0, `a cota do ${q.model} está esgotada e renova ${renews}; até lá, uma execução nova só falharia`);
   }
-  if (u >= SAFE_CAP) return info(MIN_RUNS, `restam ${pct(quota.remaining)} da cota do ${q.model}: ${oneAtATime} até renovar em ${time(quota.resetsAt)}`);
+  if (u >= SAFE_CAP) return info(MIN_RUNS, `restam só ${pct(quota.remaining)} da cota do ${q.model}, que renova ${renews}`);
 
   const windowLen = windowMinutes(quota.resetsAt, now);
-  const label = windowLen === WEEK_MINUTES ? 'semana' : 'janela de 5h';
+  const window = `cota ${windowLen === WEEK_MINUTES ? 'semanal' : 'de 5h'} do ${q.model}`;
   const remaining = (quota.resetsAt * 1000 - now) / MIN;
   const elapsed = Math.min(1, Math.max(0, 1 - remaining / windowLen));
-  const pace = `cota ${pct(u)} usada · tempo ${pct(elapsed)} da ${label} (${q.model})`;
-  if (u - elapsed >= LEAD) return info(MIN_RUNS, `${pace}: o uso está ${pct(u - elapsed)} à frente do tempo, ${oneAtATime} até o tempo alcançar`);
+  if (u - elapsed >= LEAD) return info(MIN_RUNS, aheadReason(window, u, elapsed));
 
   const horizon = Math.min(HORIZON_MINUTES, remaining);
   const target = Math.min(SAFE_CAP, Math.min(1, elapsed + horizon / windowLen) + LEAD);
   const allowedPerMin = Math.max(0, target - u) / Math.max(1, horizon);
-  if (!rate) return info(START_RUNS, `${pace}: medindo o consumo por execução, ${START_RUNS} por vez até lá`);
+  if (!rate) return info(START_RUNS, `o Board ainda está medindo quanto cada execução gasta da ${window}`);
   const fits = Math.max(1, Math.floor(allowedPerMin / rate.perRun));
   const ramp = Math.max(START_RUNS, Math.ceil(2 * rate.avgRuns));
   const b = shareUntilReset(quota.remaining, remaining, rate.perRun, runs);
   const overcommitted = b.committed + b.reserve > b.left;
   const byShare = overcommitted ? MIN_RUNS : runs.ages.length + b.newRuns;
   const limit = Math.max(MIN_RUNS, Math.min(MAX_CONCURRENCY, fits, ramp, byShare));
-  const p = (x: number) => `${fmt(x * 100)}%`;
-  const why = overcommitted
-    ? ' (as em andamento e a reserva já tomam o saldo: nenhuma nova além de 1 por vez)'
-    : limit === byShare && byShare < Math.min(fits, ramp) ? ' (o saldo decide)' : limit < fits && limit === ramp ? `, sobe aos poucos (até ${limit} agora)` : '';
-  return info(
-    limit,
-    `${pace}: sobram ${pct(b.left)} até ${time(quota.resetsAt)}; cada nova ~${p(b.perNewRun)} (execução típica de ${Math.round(runs.typicalMinutes)} min). Pelo saldo cabem ${byShare}, pelo ritmo ${Math.min(MAX_CONCURRENCY, fits)}${why}`,
-  );
+  const { reason, detail } = explainLimit({ window, used: u, elapsed, renews, runs, share: b, byShare, byPace: fits, ramp, limit });
+  return info(limit, reason, detail);
 }
 
 // ---------- reading ----------

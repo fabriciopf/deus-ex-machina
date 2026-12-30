@@ -417,7 +417,7 @@ export function App() {
       level: 'warning',
       node: (
         <div className="banner warning">
-          {t('app.banner.auto', { ready: statusLabel('ready'), count: readyCount, reason: runner.concurrency.reason })}
+          {t('app.banner.auto', { ready: statusLabel('ready'), count: readyCount, limit: String(runner.concurrency.limit), reason: runner.concurrency.reason })}
         </div>
       ),
     });
